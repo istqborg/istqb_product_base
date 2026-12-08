@@ -1100,9 +1100,9 @@
         \tl_put_right:Nn
           \l_istqb_traceability_matrix_tl
           { \end { xltabular } }
-        % Typeset the final table with vertically centered descriptions and with the same height of rows as in version
-        % 1.2.2 of the class istqb, when the table was typeset with the package tabularray. Don't increment the counter
-        % of tables, since the table has no caption.
+        % Typeset the final table with vertically centered descriptions and with the same height of rows and vertical
+        % space around the table as in version 1.2.2 of the class istqb, when the table was typeset with the package
+        % tabularray. Don't increment the counter of tables, since the table has no caption.
         \cs_set:Npn
           \tabularxcolumn
           ##1
@@ -1110,12 +1110,19 @@
         \cs_set:Npn
           \arraystretch
           { 1.5 }
+        \skip_set:Nn
+          \LTpre
+          { 1.5 \bigskipamount }
+        \skip_set:Nn
+          \LTpost
+          { 1.5 \bigskipamount }
         \cs_set:Npn
           \LTcaptype
           { }
         \tl_use:N
           \l_istqb_traceability_matrix_tl
         \group_end:
+        \nointerlineskip
       },
     },
   }
@@ -1724,8 +1731,8 @@
       {
         % Center multi-row cells vertically like the package multirow, which is incompatible with tagging: Move the
         % contents of the cell down by a half of the height of the rows that it spans, assuming that these rows contain
-        % a single line of text. In X columns, typeset the contents in a horizontally centered paragraph box, so that
-        % long texts can wrap.
+        % a single line of text, see `\istqb_table:nnnnn` in the class istqb. In X columns, typeset the contents in a
+        % horizontally centered paragraph box, so that long texts can wrap.
         \bool_if:NF
           \l_istqb_markdown_table_multicolumn_bool
           {
@@ -1748,7 +1755,11 @@
               {
                 \exp_not:N \dimexpr
                   0pt
-                  - ( \exp_not:N \arraystretch \exp_not:N \baselineskip + \exp_not:N \arrayrulewidth )
+                  - (
+                      \dim_use:N \c_istqb_table_row_height_dim
+                      + \dim_use:N \c_istqb_table_row_depth_dim
+                      + \exp_not:N \arrayrulewidth
+                    )
                   * \int_eval:n { \l_istqb_markdown_table_cell_rows_int - 1 }
                   / 2
                 \exp_not:N \relax

@@ -8,7 +8,9 @@
 \renewcommand*\familydefault{\sfdefault}
 \usepackage{unicode-math}
 \setmathfont{TeX Gyre Termes Math}
-\usepackage{microtype}
+%% Like with the T1-encoded fonts in version 1.2.2 of this class, only expand the fonts and never shrink them, so that the
+%% lines break at the same places.
+\usepackage[shrink=0]{microtype}
 \DisableLigatures[-]{family=tt*}
 
 % Page layout
@@ -668,15 +670,18 @@
 \newskip\istqbaftertitleunit
 \istqbaftertitleunit=1ex\@plus.1ex
 %%% The package parskip subtracts \parskip from the vertical space that titlesec adds before and after headings, but it
-%%% doesn't patch the heading templates. Therefore, we subtract \parskip from the vertical space ourselves. For framed
-%%% headings, we also subtract the following lengths, so that the frames are where they were in version 1.2.2 of this
-%%% class, when they were drawn by the package tcolorbox inside headings typeset by the package titlesec.
-\newskip\istqbbeforeframedtitleadjustment
-\istqbbeforeframedtitleadjustment=6.9pt
+%%% doesn't patch the heading templates. Therefore, we subtract \parskip from the vertical space ourselves. In version 1.2.2
+%%% of this class, where framed headings were drawn by the package tcolorbox inside headings typeset by the package
+%%% titlesec, \parskip was subtracted twice from the vertical space around framed headings and the frames were followed
+%%% by the depth of a strut in the text font (3.6pt), which we add to the vertical space after framed headings. Like in
+%%% version 1.2.2, we also don't add interline glue above and below framed headings and we add an empty vertical space
+%%% after the headings, so that \addvspace in the following material doesn't absorb the space after the headings.
 \newskip\istqbafterframedtitleadjustment
-\istqbafterframedtitleadjustment=3.34pt
+\istqbafterframedtitleadjustment=3.6pt
+\newcommand\istqbframedheadingend{\vskip\z@\nointerlineskip\@afterheading}
 %%% Frames around sections and subsections.
 \newdimen\istqbheadinglinewidth
+\newdimen\istqbheadingwidth
 \newcommand\istqbheadingframe[3]{% #1: rule width, #2: space above the heading text, #3: heading material
   \begingroup
   \setlength\fboxrule{#1}%
@@ -684,22 +689,36 @@
   % The heading templates reduce \linewidth by the left and right margins of the heading. In our headings, these
   % margins are inside the frame, which spans the whole \hsize.
   \setlength\istqbheadinglinewidth{\dimexpr\linewidth - 2\fboxrule\relax}%
-  \fbox{%
-    \parbox[b]{\dimexpr\hsize - 2\fboxrule\relax}{%
-      \setlength\linewidth{\istqbheadinglinewidth}%
-      \vspace*{#2}%
-      % Like titlesec, add struts, so that the height of the frame does not depend on the letters in the heading.
-      \strut#3\strut
-    }%
+  \setlength\istqbheadingwidth{\dimexpr\hsize - 2\fboxrule\relax}%
+  \setbox\z@\vbox{%
+    \hsize\istqbheadingwidth
+    \linewidth\istqbheadinglinewidth
+    \parindent\z@
+    \parskip\z@skip
+    \vspace*{#2}%
+    % Like titlesec, use a strut, so that the height of the frame does not depend on the letters in the heading. The
+    % heading material ends the paragraph, so we can't also add a strut after it.
+    \strut#3%
   }%
+  % Make the frame span the whole \hsize, although the lines in the heading are shorter.
+  \wd\z@\istqbheadingwidth
+  % Like titlesec, make the depth of the last line in the heading at least the depth of a strut.
+  \ifdim\dp\z@<\dp\strutbox
+    \dp\z@\dp\strutbox
+  \fi
+  \fbox{\box\z@}%
   \endgroup
+  % Like titlesec and tcolorbox in version 1.2.2 of this class, don't add interline glue above the framed heading.
+  \lineskiplimit\maxdimen
+  \lineskip\z@
 }
 \EditInstance{heading}{section}{
   placement = top,
   % Unlike `placement = top`, don't use the page style plain on the first page of a section.
   placement-start-code = \clearpage\global\@topnum\z@,
+  placement-end-code = \istqbframedheadingend,
   before-vspace = 0pt,
-  after-vspace = \istqbaftertitleunit * 47 / 20 - \parskip - \istqbafterframedtitleadjustment,
+  after-vspace = \istqbaftertitleunit * 47 / 20 - \parskip * 2 + \istqbafterframedtitleadjustment,
   heading-decls = \normalfont\bfseries\fontsize{16}{19.2}\selectfont,
   heading-format = \istqbheadingframe{0.95pt}{0.05in}{#1},
 }
@@ -709,8 +728,9 @@
   separator-b = \hspace{0.3em},
 }
 \EditInstance{heading}{subsection}{
-  before-vspace = \istqbbeforetitleunit * 11 / 2 - \parskip - \istqbbeforeframedtitleadjustment,
-  after-vspace = \istqbaftertitleunit * 23 / 10 - \parskip - \istqbafterframedtitleadjustment,
+  placement-end-code = \istqbframedheadingend,
+  before-vspace = \istqbbeforetitleunit * 11 / 2 - \parskip * 2,
+  after-vspace = \istqbaftertitleunit * 23 / 10 - \parskip * 2 + \istqbafterframedtitleadjustment,
   heading-decls = \normalfont\mdseries\fontsize{14}{16.8}\selectfont,
   heading-format = \istqbheadingframe{0.63pt}{0.035in}{#1},
 }
@@ -726,6 +746,13 @@
 }
 \EditInstance{headformat}{subsubsection}{
   separator-b = \hspace{0.5em},
+}
+%%% Like the units above, the vertical space before paragraph headings is evaluated in the font of the preamble, as it
+%%% was in the package titlesec, rather than in the font of the document text, as it would be in the heading templates.
+\newskip\istqbbeforeparagraphskip
+\istqbbeforeparagraphskip=3.25ex\@plus1ex\@minus.2ex
+\EditInstance{heading}{paragraph}{
+  before-vspace = \istqbbeforeparagraphskip - \parskip,
 }
 %%% Document commands
 \ExplSyntaxOn
@@ -1068,6 +1095,12 @@
 \ExplSyntaxOn
 \tl_new:N \l_istqb_table_tl
 \tl_new:N \l_istqb_table_end_tl
+\bool_new:N \g_istqb_table_multiline_row_bool
+%%% The distance of the baseline from the top and the bottom of a row with a single line of text and the distance of the
+%%% first baseline from the top of a row with several lines of text, see `\istqb_table:nnnnn`.
+\dim_const:Nn \c_istqb_table_row_height_dim { 10.6pt }
+\dim_const:Nn \c_istqb_table_row_depth_dim { 5.4pt }
+\dim_const:Nn \c_istqb_table_first_line_height_dim { 9.4pt }
 \tl_new:N \l_istqb_table_caption_tl
 \tl_new:N \l_istqb_table_label_tl
 \tl_new:N \l_istqb_table_header_tl
@@ -1090,11 +1123,86 @@
     \dim_set:Nn
       \tabcolsep
       { 3pt }
-    % Approximate the height of rows in version 1.2.2 of this class, when tables were typeset with the package
-    % tabularray with the settings `rows = { ht = \baselineskip }` and `rowsep = 2pt`.
+    % Reproduce the height of rows in version 1.2.2 of this class, when tables were typeset with the package tabularray
+    % with the settings `rows = { ht = \baselineskip }`, `rowsep = 2pt`, and `stretch = 0`:
+    %
+    % 1. In rows with several lines of text, the first line was preceded by 2pt, which places the first baseline
+    %    9.4pt below the top of the row. We make the strut of the package array just as tall. The package array
+    %    multiplies the depth of \strutbox (3.6pt) and the sum of its height and \extrarowheight by \arraystretch.
     \cs_set:Npn
       \arraystretch
-      { 1.25 }
+      { 1.5 }
+    \dim_set:Nn
+      \extrarowheight
+      { \c_istqb_table_first_line_height_dim / 3 * 2 - \box_ht:N \strutbox }
+    % 2. In cells with several lines of text, the last line was followed by 2pt instead of the depth of a strut. This
+    %    is a copy of the command `\LT@endpbox` from the package longtable, which ends paragraph cells and which we
+    %    modified to add 2pt instead of `\@finalstrut\@arstrutbox` and to record whether the cell is taller than a
+    %    single line of text.
+    \cs_set_protected:Npn
+      \LT@endpbox
+      {
+        \unskip
+        \par
+        \kern 2pt
+        \color@endgroup
+        \egroup
+        \box_set_to_last:N
+          \l_tmpa_box
+        \dim_compare:nNnT
+          { \box_dp:N \l_tmpa_box } > { \normalbaselineskip }
+          {
+            \bool_gset_true:N
+              \g_istqb_table_multiline_row_bool
+          }
+        \box_use_drop:N
+          \l_tmpa_box
+        \the \LT@p@ftn
+        \global \LT@p@ftn { }
+        \hfil
+      }
+    % 3. In rows with a single line of text, the text was centered in \baselineskip and surrounded by 2pt, which
+    %    places the baseline 10.6pt below the top of the row and 5.4pt above its bottom. At the end of each row, we
+    %    add a strut that is just as tall and deep to the last cell, unless the row contains several lines of text.
+    %    The package array adds the strut in the macro `\do@row@strut` after the last cell of a row has been typeset,
+    %    unless the last cell is a `\multicolumn`, which has already been typeset, so we add the strut directly.
+    \bool_gset_false:N
+      \g_istqb_table_multiline_row_bool
+    \cs_set_eq:NN
+      \__istqb_table_original_LT_t_bularcr:
+      \LT@t@bularcr
+    \cs_set_protected:Npn
+      \LT@t@bularcr
+      {
+        \cs_gset_protected:Npn
+          \do@row@strut
+          {
+            \bool_if:NF
+              \g_istqb_table_multiline_row_bool
+              {
+                \hbox_set:Nn
+                  \l_tmpb_box
+                  { }
+                \box_set_ht:Nn
+                  \l_tmpb_box
+                  { \c_istqb_table_row_height_dim }
+                \box_set_dp:Nn
+                  \l_tmpb_box
+                  { \c_istqb_table_row_depth_dim }
+                \box_use_drop:N
+                  \l_tmpb_box
+              }
+            \bool_gset_false:N
+              \g_istqb_table_multiline_row_bool
+            \cs_gset_eq:NN
+              \do@row@strut
+              \scan_stop:
+          }
+        \int_compare:nNnT
+          { \@multicnt } > { 0 }
+          { \do@row@strut }
+        \__istqb_table_original_LT_t_bularcr:
+      }
     \tl_if_empty:nTF
       { #1 }
       {
@@ -1106,7 +1214,9 @@
           { }
       }
       {
-        \skip_set:Nn \LTpre { 1.5 \bigskipamount }
+        % In longtable, the caption is in a row as tall as a row with a single line of text (10.6pt above the baseline).
+        % In version 1.2.2 of this class, tabularray typeset the caption at its natural height (7.4pt).
+        \skip_set:Nn \LTpre { 1.5 \bigskipamount - 3.2pt }
         \skip_set:Nn \LTpost { 1.5 \bigskipamount }
       }
     % Use the package xltabular if the table contains X columns and the package longtable otherwise.
@@ -1143,10 +1253,11 @@
               \l_istqb_table_tl
               { \label { #2 } }
           }
+        % Like tabularray in version 1.2.2 of this class, put 6pt rather than \baselineskip below the caption.
         \tl_put_right:Nn
           \l_istqb_table_tl
           {
-            \\
+            \\ [ \dimexpr 6pt - \normalbaselineskip \relax ]
             \hline
             \rowcolor { istqbgraytableheader }
             #4 \\
@@ -1171,6 +1282,8 @@
     \tl_use:N
       \l_istqb_table_tl
     \group_end:
+    % Like tabularray in version 1.2.2 of this class, don't add interline glue between the table and the next line.
+    \nointerlineskip
   }
 \cs_generate_variant:Nn
   \istqb_table:nnnnn

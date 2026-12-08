@@ -86,13 +86,14 @@
               \l_tmpa_tl
               { ) }
             % Do not add top margin directly above question headings, since they don't play well with vertical boxes and
-            % are are incorrectly preserved even if the heading begins a new page.
+            % are are incorrectly preserved even if the heading begins a new page. Like the package parskip did with the
+            % package titlesec in version 1.2.2 of the class istqb, also subtract the \parskip above the heading.
             %
             % See also <https://github.com/istqborg/istqb_product_base/issues/188>.
             \use:e
               {
                 \exp_not:N \subsection *
-                  [ before-vspace = 0pt ]
+                  [ before-vspace = - \exp_not:N \parskip ]
                   { \exp_not:V \l_tmpa_tl }
               }
             \exp_args:NVV
