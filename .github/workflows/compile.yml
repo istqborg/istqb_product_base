@@ -101,6 +101,14 @@ jobs:
         with:
           name: PDF
           path: '*.pdf'
+      - name: Check PDF/UA-2 compliance of the PDF documents
+        # This job runs in a container without Docker, so we use the Docker image of veraPDF as a step action, which runs
+        # in a sibling container with the workspace mounted as its working directory. The step action doesn't use a shell
+        # to run its arguments, so we override the entrypoint with a shell, which expands the glob.
+        uses: docker://verapdf/cli:latest
+        with:
+          entrypoint: /bin/sh
+          args: -c "/opt/verapdf/verapdf --flavour ua2 --format text --verbose *.pdf"
   produce-html:
     name: Produce HTML documents
     needs:
