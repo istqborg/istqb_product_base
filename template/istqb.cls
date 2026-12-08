@@ -1082,6 +1082,60 @@
 % Hyperlinks
 \PassOptionsToPackage{hidelinks, bookmarksnumbered}{hyperref}
 \RequirePackage{hyperref}
+%% PDF/UA-2 requires the title of the document in the metadata. We use the same title as in the header of the pages.
+\ExplSyntaxOn
+\tl_new:N \l_istqb_pdf_title_tl
+\cs_new_protected:Nn
+  \istqb_put_pdf_title_part:n
+  {
+    \tl_if_empty:nF
+      { #1 }
+      {
+        \tl_if_empty:NF
+          \l_istqb_pdf_title_tl
+          {
+            \tl_put_right:Nn
+              \l_istqb_pdf_title_tl
+              { ~ }
+          }
+        \tl_put_right:Nn
+          \l_istqb_pdf_title_tl
+          { #1 }
+      }
+  }
+\cs_generate_variant:Nn
+  \istqb_put_pdf_title_part:n
+  { V, e }
+\AddToHook
+  { begindocument }
+  {
+    \tl_clear:N
+      \l_istqb_pdf_title_tl
+    \istqb_put_pdf_title_part:V
+      \g_istqb_organization_tl
+    \istqb_put_pdf_title_part:V
+      \g_istqb_schema_tl
+    \istqb_put_pdf_title_part:V
+      \g_istqb_level_tl
+    \istqb_put_pdf_title_part:V
+      \g_istqb_title_tl
+    \tl_if_empty:NF
+      \g_istqb_code_tl
+      {
+        \istqb_put_pdf_title_part:e
+          { ( \exp_not:V \g_istqb_code_tl ) }
+      }
+    \istqb_put_pdf_title_part:V
+      \g_istqb_type_tl
+    \tl_if_empty:NF
+      \l_istqb_pdf_title_tl
+      {
+        \exp_args:Ne
+          \hypersetup
+          { pdftitle = { \exp_not:V \l_istqb_pdf_title_tl } }
+      }
+  }
+\ExplSyntaxOff
 
 % Tables
 %% We typeset tables with the packages longtable and xltabular, which are compatible with tagging.
@@ -1112,6 +1166,12 @@
     caption .tl_set:N = \l_istqb_table_caption_tl,
     label .tl_set:N = \l_istqb_table_label_tl,
   }
+%%% In tagged PDF, the package longtable doesn't forget the cells that multi-row cells span from one table to the next,
+%%% so that the cells would be missing from the structure of the following tables. Therefore, we forget these cells
+%%% before and after each of our tables ourselves.
+\cs_new_protected:Nn
+  \istqb_table_clear_tagging_cell_data:
+  { \UseTaggingSocket { tbl/init/celldata } }
 %%% Typeset a table that may break across pages, repeating the header row on every page.
 %%%
 %%% #1: caption (may be empty), #2: label (may be empty), #3: column specification,
@@ -1120,6 +1180,7 @@
   \istqb_table:nnnnn
   {
     \group_begin:
+    \istqb_table_clear_tagging_cell_data:
     \dim_set:Nn
       \tabcolsep
       { 3pt }
@@ -1282,6 +1343,7 @@
     \tl_use:N
       \l_istqb_table_tl
     \group_end:
+    \istqb_table_clear_tagging_cell_data:
     % Like tabularray in version 1.2.2 of this class, don't add interline glue between the table and the next line.
     \nointerlineskip
   }

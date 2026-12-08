@@ -1119,9 +1119,11 @@
         \cs_set:Npn
           \LTcaptype
           { }
+        \istqb_table_clear_tagging_cell_data:
         \tl_use:N
           \l_istqb_traceability_matrix_tl
         \group_end:
+        \istqb_table_clear_tagging_cell_data:
         \nointerlineskip
       },
     },
@@ -1771,8 +1773,13 @@
         \tl_put_left:Nx
           \l_istqb_markdown_table_cell_tl
           {
-            \exp_not:N \tagpdfsetup
-              { table / multirow = \int_use:N \l_istqb_markdown_table_cell_rows_int }
+            % Only mark the cell as multi-row when tagging is active. Otherwise, e.g. in the trial runs of the package
+            % xltabular, the tagging code doesn't know the current cell and would mark a wrong cell or loop forever.
+            \exp_not:N \tag_if_active:T
+              {
+                \exp_not:N \tagpdfsetup
+                  { table / multirow = \int_use:N \l_istqb_markdown_table_cell_rows_int }
+              }
           }
         % Record the rows and columns that the cell spans.
         \int_set:Nn
