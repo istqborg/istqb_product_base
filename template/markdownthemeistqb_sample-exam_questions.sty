@@ -87,7 +87,9 @@
               { ) }
             % Do not add top margin directly above question headings, since they don't play well with vertical boxes and
             % are are incorrectly preserved even if the heading begins a new page. Like the package parskip did with the
-            % package titlesec in version 1.2.2 of the class istqb, also subtract the \parskip above the heading.
+            % package titlesec in version 1.2.2 of the class istqb, also subtract the \parskip above the heading. If
+            % parskip starts to do this itself, use `before-vspace = 0pt` instead, see the comment about the vertical
+            % space around headings in the class istqb and <https://github.com/FrankMittelbach/fmitex-parskip/issues/6>.
             %
             % See also <https://github.com/istqborg/istqb_product_base/issues/188>.
             \use:e

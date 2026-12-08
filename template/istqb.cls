@@ -85,57 +85,108 @@
 \tl_gset:Nn
   \g_istqb_organization_tl
   { ISTQB® }
+%%% Build the title of the document from the metadata: the organization and the schema on the first line, and the level,
+%%% the title with the code, and the type on the second line. The title is typeset in the header of the pages and it is
+%%% also the title of the PDF document, see below.
+%%%
+%%% #1: token list variable to set, #2: command applied to each part of the title (e.g. \mbox),
+%%% #3: separator between the two lines of the title
+\tl_new:N \l__istqb_title_tl
+\tl_new:N \l__istqb_title_line_tl
+\cs_new_protected:Nn
+  \__istqb_title_put_part:nn
+  {
+    \tl_if_empty:nF
+      { #2 }
+      {
+        \tl_if_empty:NF
+          \l__istqb_title_line_tl
+          {
+            \tl_put_right:Nn
+              \l__istqb_title_line_tl
+              { ~ }
+          }
+        \tl_put_right:Nn
+          \l__istqb_title_line_tl
+          { #1 { #2 } }
+      }
+  }
+\cs_generate_variant:Nn
+  \__istqb_title_put_part:nn
+  { nV, ne }
+\cs_new_protected:Nn
+  \__istqb_title_put_line:n
+  {
+    \tl_if_empty:NF
+      \l__istqb_title_line_tl
+      {
+        \tl_if_empty:NF
+          \l__istqb_title_tl
+          {
+            \tl_put_right:Nn
+              \l__istqb_title_tl
+              { #1 }
+          }
+        \tl_put_right:NV
+          \l__istqb_title_tl
+          \l__istqb_title_line_tl
+        \tl_clear:N
+          \l__istqb_title_line_tl
+      }
+  }
+\cs_new_protected:Nn
+  \istqb_title_set:Nnn
+  {
+    \tl_clear:N
+      \l__istqb_title_tl
+    \tl_clear:N
+      \l__istqb_title_line_tl
+    % Organization and schema
+    \__istqb_title_put_part:nV
+      { #2 }
+      \g_istqb_organization_tl
+    \__istqb_title_put_part:nV
+      { #2 }
+      \g_istqb_schema_tl
+    \__istqb_title_put_line:n
+      { #3 }
+    % Level, title (code), and type
+    \__istqb_title_put_part:nV
+      { #2 }
+      \g_istqb_level_tl
+    \tl_if_empty:NF
+      \g_istqb_title_tl
+      {
+        \__istqb_title_put_part:nV
+          { #2 }
+          \g_istqb_title_tl
+        \tl_if_empty:NF
+          \g_istqb_code_tl
+          {
+            \__istqb_title_put_part:ne
+              { #2 }
+              { ( \exp_not:V \g_istqb_code_tl ) }
+          }
+      }
+    \__istqb_title_put_part:nV
+      { #2 }
+      \g_istqb_type_tl
+    \__istqb_title_put_line:n
+      { #3 }
+    \tl_set_eq:NN
+      #1
+      \l__istqb_title_tl
+  }
+\tl_new:N \l_istqb_header_title_tl
 \lhead{%
   \fontsize{9}{10.8}\selectfont
   \kern 0.1in
-  % Organization and schema
-  \tl_if_empty:NF
-    \g_istqb_organization_tl
-    {
-      \mbox { \g_istqb_organization_tl }
-      \tl_if_empty:NF
-        \g_istqb_schema_tl
-        { ~ }
-    }
-  \tl_if_empty:NF
-    \g_istqb_schema_tl
-    { \mbox { \g_istqb_schema_tl } }
-  \bool_if:nF
-    {
-      \tl_if_empty_p:N
-        \g_istqb_organization_tl &&
-      \tl_if_empty_p:N
-        \g_istqb_schema_tl
-    }
+  \istqb_title_set:Nnn
+    \l_istqb_header_title_tl
+    { \mbox }
     { \\ \leavevmode \kern 0.1in }
-  % Level
-  \tl_if_empty:NF
-    \g_istqb_level_tl
-    { \mbox { \g_istqb_level_tl } }
-  % Title (code)
-  \tl_if_empty:NF
-    \g_istqb_title_tl
-    {
-      \tl_if_empty:NF
-        \g_istqb_level_tl
-        { ~ }
-      \mbox { \g_istqb_title_tl }
-      \tl_if_empty:NF
-        \g_istqb_code_tl
-        { ~\mbox { ( \g_istqb_code_tl ) } }
-    }
-  % Type
-  \tl_if_empty:NF
-    \g_istqb_type_tl
-    {
-      \bool_if:nF
-        {
-          \tl_if_empty_p:N \g_istqb_level_tl &&
-          \tl_if_empty_p:N \g_istqb_title_tl
-        }
-        { ~ }
-      \mbox { \g_istqb_type_tl }
-    }
+  \tl_use:N
+    \l_istqb_header_title_tl
 }
 \rhead{%
   \includegraphics[height=\headheight]{\g_istqb_logo_tl}%
@@ -676,6 +727,13 @@
 %%% by the depth of a strut in the text font (3.6pt), which we add to the vertical space after framed headings. Like in
 %%% version 1.2.2, we also don't add interline glue above and below framed headings and we add an empty vertical space
 %%% after the headings, so that \addvspace in the following material doesn't absorb the space after the headings.
+%%%
+%%% We reported the missing support for the heading templates in parskip in
+%%% <https://github.com/FrankMittelbach/fmitex-parskip/issues/6>. If parskip or the heading templates start to subtract
+%%% \parskip themselves, the vertical space around all headings shrinks by \parskip. Then, remove one subtraction of
+%%% \parskip from each `before-vspace` and `after-vspace` below (for section and subsection, change `\parskip * 2` to
+%%% `\parskip`; for subsubsection and paragraph, remove `- \parskip`) and the one in the question headings of the theme
+%%% istqb/sample-exam/questions.
 \newskip\istqbafterframedtitleadjustment
 \istqbafterframedtitleadjustment=3.6pt
 \newcommand\istqbframedheadingend{\vskip\z@\nointerlineskip\@afterheading}
@@ -749,6 +807,8 @@
 }
 %%% Like the units above, the vertical space before paragraph headings is evaluated in the font of the preamble, as it
 %%% was in the package titlesec, rather than in the font of the document text, as it would be in the heading templates.
+%%% For the subtraction of \parskip, see <https://github.com/FrankMittelbach/fmitex-parskip/issues/6> and the comment
+%%% above.
 \newskip\istqbbeforeparagraphskip
 \istqbbeforeparagraphskip=3.25ex\@plus1ex\@minus.2ex
 \EditInstance{heading}{paragraph}{
@@ -1082,51 +1142,17 @@
 % Hyperlinks
 \PassOptionsToPackage{hidelinks, bookmarksnumbered}{hyperref}
 \RequirePackage{hyperref}
-%% PDF/UA-2 requires the title of the document in the metadata. We use the same title as in the header of the pages.
+%% PDF/UA-2 requires the title of the document in the metadata. We use the same title as in the header of the pages, see
+%% `\istqb_title_set:Nnn`.
 \ExplSyntaxOn
 \tl_new:N \l_istqb_pdf_title_tl
-\cs_new_protected:Nn
-  \istqb_put_pdf_title_part:n
-  {
-    \tl_if_empty:nF
-      { #1 }
-      {
-        \tl_if_empty:NF
-          \l_istqb_pdf_title_tl
-          {
-            \tl_put_right:Nn
-              \l_istqb_pdf_title_tl
-              { ~ }
-          }
-        \tl_put_right:Nn
-          \l_istqb_pdf_title_tl
-          { #1 }
-      }
-  }
-\cs_generate_variant:Nn
-  \istqb_put_pdf_title_part:n
-  { V, e }
 \AddToHook
   { begindocument }
   {
-    \tl_clear:N
+    \istqb_title_set:Nnn
       \l_istqb_pdf_title_tl
-    \istqb_put_pdf_title_part:V
-      \g_istqb_organization_tl
-    \istqb_put_pdf_title_part:V
-      \g_istqb_schema_tl
-    \istqb_put_pdf_title_part:V
-      \g_istqb_level_tl
-    \istqb_put_pdf_title_part:V
-      \g_istqb_title_tl
-    \tl_if_empty:NF
-      \g_istqb_code_tl
-      {
-        \istqb_put_pdf_title_part:e
-          { ( \exp_not:V \g_istqb_code_tl ) }
-      }
-    \istqb_put_pdf_title_part:V
-      \g_istqb_type_tl
+      { \use:n }
+      { ~ }
     \tl_if_empty:NF
       \l_istqb_pdf_title_tl
       {
