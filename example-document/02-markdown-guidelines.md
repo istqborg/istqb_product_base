@@ -712,4 +712,4 @@ Words should only be included in the index when they are directly relevant to th
 
 ## Localizations
 
-To localize ISTQB documents into local languages, the support have to be added. See <https://github.com/istqborg/istqb_product_base/blob/main/README.md> for more details.
+To localize ISTQB documents into local languages, the support have to be added. See <https://github.com/istqborg/istqb_product_base/blob/main/README.md#localizations> for more details.
