@@ -78,6 +78,30 @@
     superscripts = true,
   }
 
+% Strong emphasis and code spans
+%% In tagged PDF, strong emphasis is tagged as `Strong` and code spans as `Code`, so that HTML and EPUB derived from the
+%% tagged PDF keep them. Unlike `\textbf` from the default renderer, latex-lab tags `\strongemph` as `Strong`.
+\cs_new_protected:Nn
+  \istqb_render_code_span:n
+  {
+    \mode_if_math:TF
+      { \text { #1 } }
+      {
+        \mode_leave_vertical:
+        \UseTaggingSocket { inline/begin }
+          { tag = \UseStructureName { text/verb } }
+        \texttt { #1 }
+        \UseTaggingSocket { inline/end }
+      }
+  }
+\markdownSetup
+  {
+    renderers = {
+      strongEmphasis = { \strongemph { #1 } },
+      codeSpan = { \istqb_render_code_span:n { #1 } },
+    },
+  }
+
 % Language
 \cs_new:Nn
   \istqb_load_language:n
