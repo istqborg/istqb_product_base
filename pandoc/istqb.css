@@ -112,3 +112,42 @@ div.display {
   margin: 1em 0;
   text-align: center;
 }
+
+/* Parts that the template marks with structure classes in HTML mode, see section "HTML mode" in the class istqb. */
+div.istqb-landing-page {
+  text-align: center;
+}
+div.istqb-landing-title p {
+  font-size: 1.6em;
+  font-weight: bold;
+  margin: 0.15em 0;
+}
+div.istqb-hands-on-objective {
+  border: 1px solid #000;
+  margin: 1em 0;
+  padding: 0 0.5em;
+}
+div.istqb-hands-on-objective > div[data-pdf-se-type="Caption"] {
+  font-weight: bold;
+}
+div.istqb-objectives table,
+div.istqb-objectives th,
+div.istqb-objectives td {
+  border: none;
+}
+div.istqb-objectives table {
+  margin: 0.5em 0;
+}
+div.istqb-objectives td {
+  padding: 0.1em 1em 0.1em 0;
+}
+div.istqb-traceability-matrix table {
+  font-size: 0.8em;
+}
+div.istqb-traceability-matrix th,
+.istqbbluetableheader {
+  background-color: #b5c5e5;
+}
+.istqbgreentableheader {
+  background-color: #c5e0b3;
+}

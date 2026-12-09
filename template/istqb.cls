@@ -512,6 +512,91 @@
   }
 \ExplSyntaxOff
 
+% HTML mode
+%% HTML and EPUB documents are derived from tagged PDF documents, see the files `pdftoolkit/pdf-to-html.php` and
+%% `pandoc/istqb-html.lua`. The script `template.py` compiles these PDF documents separately from the PDF documents for
+%% printing, and it defines `\istqbhtmlmode` before the class is loaded. In this HTML mode, the PDF documents omit
+%% parts that make no sense in HTML and EPUB, such as the index, and structure classes mark the parts of the documents
+%% that HTML and EPUB style. PDFToolkit passes the structure classes on to HTML as the attribute `class`. In PDF, they
+%% only carry the placement that the structures which use them have anyway. Otherwise, the layout is the same as for
+%% printing.
+\ExplSyntaxOn
+\bool_new:N \g_istqb_html_mode_bool
+\cs_if_exist:NT
+  \istqbhtmlmode
+  { \bool_gset_true:N \g_istqb_html_mode_bool }
+\bool_if:NT
+  \g_istqb_html_mode_bool
+  {
+    \clist_map_inline:nn
+      {
+        istqb-landing-page,
+        istqb-landing-title,
+        istqb-hands-on-objective,
+        istqb-objectives,
+        istqb-traceability-matrix,
+      }
+      {
+        \tagpdfsetup
+          { role/new-attribute = { #1 } { /O /Layout /Placement /Block } }
+      }
+    \clist_map_inline:nn
+      {
+        istqbbluetableheader,
+        istqbgreentableheader,
+      }
+      {
+        \tagpdfsetup
+          { role/new-attribute = { #1 } { /O /Layout /Placement /Inline } }
+      }
+  }
+%%% In HTML mode, tag the following paragraphs as a `Div` with a structure class.
+\cs_new_protected:Nn
+  \istqb_tag_div_begin:n
+  {
+    \bool_if:NT
+      \g_istqb_html_mode_bool
+      {
+        \par
+        \tag_struct_begin:n
+          {
+            tag = Div,
+            attribute-class = #1,
+          }
+      }
+  }
+\cs_new_protected:Nn
+  \istqb_tag_div_end:
+  {
+    \bool_if:NT
+      \g_istqb_html_mode_bool
+      {
+        \par
+        \tag_struct_end:
+      }
+  }
+%%% Give a table cell a background color. In HTML mode, also tag its contents as a `Span` with the color as its structure
+%%% class.
+\cs_new_protected:Nn
+  \istqb_colored_cell:nn  % #1: color, #2: contents
+  {
+    \cellcolor { #1 }
+    \bool_if:NTF
+      \g_istqb_html_mode_bool
+      {
+        \mode_leave_vertical:
+        \UseTaggingSocket { inline/begin }
+          {
+            tag = Span,
+            attribute-class = #1,
+          }
+        #2
+        \UseTaggingSocket { inline/end }
+      }
+      { #2 }
+  }
+\ExplSyntaxOff
+
 % Landing Page
 \ExplSyntaxOn
 \tl_new:N \g_istqb_type_tl
@@ -557,8 +642,10 @@
     \group_begin:
     \parskip=0pt
     \centering
+    \istqb_tag_div_begin:n { istqb-landing-page }
     \leavevmode
     \par
+    \istqb_tag_div_begin:n { istqb-landing-title }
     \normalfont
     \bfseries
     \fontsize { 24 } { 28.8 } \selectfont
@@ -586,7 +673,9 @@
         \\
       }
     \g_istqb_type_tl
-    \par \vfill \vfill
+    \par
+    \istqb_tag_div_end:
+    \vfill \vfill
     \normalfont
     \itshape
     \fontsize { 18 } { 21.6 } \selectfont
@@ -682,6 +771,7 @@
         \par
       }
     \par
+    \istqb_tag_div_end:
     \group_end:
     \clearpage
   }
@@ -989,6 +1079,7 @@
       }
     \LTpre=0.08in
     \LTpost=0.12in
+    \istqb_tag_div_begin:n { istqb-objectives }
     \begin
       { longtable }
       { @{} p{1in} @{} p{\dimexpr(\linewidth - 1in)} @{} }
@@ -1002,6 +1093,7 @@
       { \\[0.07in] }
     \end
       { longtable }
+    \istqb_tag_div_end:
     \istqb_negative_skip_after_last_subobjective:
   }
 %%% Before rows were separated rather than terminated, the code after the last learning objective started an empty
@@ -1050,6 +1142,14 @@
   }
 }
 \newtcolorbox{istqbhandsonobjectivesection}[1][]{istqb/hands-on-objective, #1}
+\ExplSyntaxOn
+\AddToHook
+  { env / istqbhandsonobjectivesection / before }
+  { \istqb_tag_div_begin:n { istqb-hands-on-objective } }
+\AddToHook
+  { env / istqbhandsonobjectivesection / after }
+  { \istqb_tag_div_end: }
+\ExplSyntaxOff
 
 %% Learning objectives
 \RequirePackage{longtable}
@@ -1220,6 +1320,18 @@
 \RequirePackage{imakeidx}
 \makeindex[columns=2, columnsep=1cm, noautomatic]
 \indexsetup{firstpagestyle=fancy}
+%%% The index makes no sense in HTML and EPUB, which have no page numbers, see section "HTML mode" above. The index is a
+%%% numbered section, so we still increment the number of sections, so that the following sections keep their numbers.
+\ExplSyntaxOn
+\bool_if:NT
+  \g_istqb_html_mode_bool
+  {
+    \RenewDocumentCommand
+      \printindex
+      { o }
+      { \stepcounter { section } }
+  }
+\ExplSyntaxOff
 %% Ensure that the index is numbered and part of the table of contents.
 \renewcommand\imki@indexlevel{\section}
 %% Remove spaces between indexed items.

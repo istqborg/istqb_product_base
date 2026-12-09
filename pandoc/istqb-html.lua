@@ -12,12 +12,57 @@ A pandoc reader for HTML that PDFToolkit derived from the tagged PDF documents o
 7. List labels from the PDF are kept, and lists are marked, so that reading systems add no markers of their own.
 8. Labels such as section numbers in the table of contents are separated from the following text by a space.
 9. Centered paragraphs stay centered: pandoc drops the attributes of paragraphs, so they are wrapped in a `div`.
+10. Parts that the template marks with structure classes (`istqb-…`) in HTML mode keep their classes, so that the
+    stylesheet can style them, and table cells with a background color get the color as their class. See section
+    "HTML mode" in the class istqb.
+11. Code contains only text: pandoc would otherwise split code with nested elements, such as a superscript, into
+    several pieces with the same identifier. Duplicate identifiers are dropped.
 
 See also <https://github.com/istqborg/istqb_product_base/issues/152>.
 ]]
 
 local MATHML_NAMESPACE = 'http://www.w3.org/1998/Math/MathML'
 local STRUCTURAL_TYPES = { Document = true, Sect = true, Part = true, Div = true, NonStruct = true }
+local CELL_COLOR_CLASSES = { istqbbluetableheader = true, istqbgreentableheader = true }
+
+-- Whether an element has a structure class from the template, see the class istqb.
+local function has_template_class(element)
+  for _, class in ipairs(element.classes or {}) do
+    if class:match('^istqb%-') then
+      return true
+    end
+  end
+  return false
+end
+
+-- Give table cells whose contents are marked with a background color the color as their class.
+local function color_cells(tbl)
+  local function color_rows(rows)
+    for _, row in ipairs(rows) do
+      for _, cell in ipairs(row.cells) do
+        cell.contents = cell.contents:walk {
+          Span = function(span)
+            for _, class in ipairs(span.classes) do
+              if CELL_COLOR_CLASSES[class] then
+                if not cell.attr.classes:includes(class) then
+                  cell.attr.classes:insert(class)
+                end
+                return span.content
+              end
+            end
+          end,
+        }
+      end
+    end
+  end
+  color_rows(tbl.head.rows)
+  for _, body in ipairs(tbl.bodies) do
+    color_rows(body.head)
+    color_rows(body.body)
+  end
+  color_rows(tbl.foot.rows)
+  return tbl
+end
 
 -- EPUB content documents are XHTML. Pandoc re-renders raw HTML with TagSoup, which minimizes empty attributes
 -- (`a=""` becomes `a`), so empty attributes and PDFToolkit's data attributes are dropped. The namespace is added.
@@ -85,11 +130,11 @@ end
 local function caption_from_first_row(tbl)
   local rows = tbl.head.rows
   if #rows < 1 or #rows[1].cells ~= 1 or #tbl.caption.long > 0 then
-    return nil
+    return tbl
   end
   local cell = rows[1].cells[1]
   if cell.col_span ~= #tbl.colspecs then
-    return nil
+    return tbl
   end
   tbl.caption.long = cell.contents
   rows:remove(1)
@@ -115,6 +160,9 @@ function Reader(input, opts)
   html = html:gsub('<aside([%s>])', '<div%1'):gsub('</aside>', '</div>')
   html = html:gsub('<p id="([^"]+)"[^>]*></p>', '<div id="%1"></div>')
   html = html:gsub('(<p [^>]-class="center"[^>]*>.-</p>)', '<div class="center">%1</div>')
+  html = html:gsub('(<code[%s>][^>]*>?)(.-)(</code>)', function(open, inner, close)
+    return open .. inner:gsub('<[^>]+>', '') .. close
+  end)
   local targets, listed_headings, has_contents = {}, {}, false
   for target in html:gmatch('href="#([^"]+)"') do
     targets[target] = true
@@ -154,7 +202,9 @@ function Reader(input, opts)
       end
     end,
     Inlines = separate_labels,
-    Table = caption_from_first_row,
+    Table = function(tbl)
+      return color_cells(caption_from_first_row(tbl))
+    end,
     -- List only the headings from the document's own table of contents in the navigation of the EPUB.
     Header = function(header)
       if has_contents and not listed_headings[header.identifier] then
@@ -189,6 +239,8 @@ function Reader(input, opts)
           return pandoc.Figure(content, { long = caption }, { id = div.identifier })
         end
         return div.content
+      elseif has_template_class(div) then
+        return nil
       elseif STRUCTURAL_TYPES[se_type(div)] or (div.identifier ~= '' and #div.content == 0) then
         if div.identifier ~= '' and targets[div.identifier] then
           return pandoc.Blocks { pandoc.Div({}, { id = div.identifier }) } .. div.content
@@ -197,5 +249,17 @@ function Reader(input, opts)
       end
     end,
   }
+  -- Drop duplicate identifiers, keeping the first one.
+  local identifiers = {}
+  local function deduplicate(element)
+    if element.identifier and element.identifier ~= '' then
+      if identifiers[element.identifier] then
+        element.identifier = ''
+        return element
+      end
+      identifiers[element.identifier] = true
+    end
+  end
+  document = document:walk { Block = deduplicate, Inline = deduplicate }
   return document
 end

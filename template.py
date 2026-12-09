@@ -1322,22 +1322,33 @@ def _get_document_metadata(input_path: Path) -> str:
     return f'\\DocumentMetadata{{{",".join(keys)}}}'
 
 
-def _get_latexmk_arguments(input_path: Path) -> List[str]:
+def _get_job_name(input_path: Path, html_mode: bool = False) -> str:
+    return f'{input_path.stem}-html' if html_mode else input_path.stem
+
+
+def _get_latexmk_arguments(input_path: Path, html_mode: bool = False) -> List[str]:
     # Execute `\DocumentMetadata` before the TeX file, see also file `latexmkrc`. TeX files must not specify their own
     # `\DocumentMetadata`, which is checked in `_validate_files()`. Since the TeX file is then input by `\input`, we also
     # need to specify the job name, so that it is not taken from the first file that is input.
     document_metadata = _get_document_metadata(input_path)
     LOGGER.debug('Adding %s to file "%s"', document_metadata, input_path)
-    return ['-r', f'{LATEXMKRC}', f'-jobname={input_path.stem}', f'-pretex={document_metadata}', f'{input_path}']
+    pretex = document_metadata
+    if html_mode:
+        # Compile a tagged PDF file for HTML and EPUB rather than for printing, see section "HTML mode" in the class
+        # istqb. The separate job name keeps the PDF file for printing and the auxiliary files apart.
+        pretex = f'{pretex}\\def\\istqbhtmlmode{{}}'
+    job_name = _get_job_name(input_path, html_mode)
+    return ['-r', f'{LATEXMKRC}', f'-jobname={job_name}', f'-pretex={pretex}', f'{input_path}']
 
 
-def _run_latexmk(input_path: Path, previous_continuous: bool = False) -> Optional[int]:
+def _run_latexmk(input_path: Path, previous_continuous: bool = False, html_mode: bool = False) -> Optional[int]:
     """
-    Compile a TeX file to tagged PDF with latexmk, producing a PDF file with the same basename.
+    Compile a TeX file to tagged PDF with latexmk, producing a PDF file named after the job, see `_get_job_name()`.
 
-    Return the exit status of latexmk if it failed and `None` otherwise.
+    In HTML mode, the PDF file is intended for deriving HTML and EPUB. Return the exit status of latexmk if it failed and
+    `None` otherwise.
     """
-    latexmk_arguments = _get_latexmk_arguments(input_path)
+    latexmk_arguments = _get_latexmk_arguments(input_path, html_mode)
     if previous_continuous:
         _run_command('latexmk', '-pvc', *latexmk_arguments, timeout=None)
     else:
@@ -1350,7 +1361,7 @@ def _run_latexmk(input_path: Path, previous_continuous: bool = False) -> Optiona
                 extra_info = '\n'.join(
                     line
                     for line
-                    in _run_command('texlogfilter', '--no-box', f'{input_path.stem}.log', text=True).splitlines()
+                    in _run_command('texlogfilter', '--no-box', f'{_get_job_name(input_path, html_mode)}.log', text=True).splitlines()
                     if not TEXLOGFILTER_FORBIDDEN_LINES.search(line)
                 )
                 message_parts.append('Here is some extra information about the potential causes of the issue:\n\n%s')
@@ -1432,9 +1443,10 @@ def _convert_derived_html(input_path: Path, html_path: Path, output_path: Path, 
 def _compile_tex_file_to_html(input_path: Path, output_directory: Path) -> Union[int, Optional[Path]]:
     if not _should_compile_tex_file_to_html(input_path):
         return
-    returncode = _run_latexmk(input_path)
+    returncode = _run_latexmk(input_path, html_mode=True)
     if returncode is not None:
         return returncode
+    pdf_path = input_path.with_name(f'{_get_job_name(input_path, html_mode=True)}.pdf')
     project_name = _get_project_name(input_path)
     output_path = output_directory / project_name / input_path.with_suffix('.html').name
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1442,7 +1454,7 @@ def _compile_tex_file_to_html(input_path: Path, output_directory: Path) -> Union
         build_directory = Path(build_directory_name)
         html_path = build_directory / input_path.with_suffix('.html').name
         css_path = build_directory / 'latex.css'
-        returncode = _derive_html_from_pdf(input_path.with_suffix('.pdf'), html_path, css_path)
+        returncode = _derive_html_from_pdf(pdf_path, html_path, css_path)
         if returncode is not None:
             return returncode
         # A single self-contained HTML file with the stylesheets and the figures embedded.
@@ -1490,11 +1502,11 @@ def _get_epub_metadata(input_path: Path, project_name: str, html: str) -> Dict[s
 def _compile_tex_file_to_epub(input_path: Path, output_directory: Path) -> Union[int, Optional[Path]]:
     if not _should_compile_tex_file_to_epub(input_path):
         return
-    returncode = _run_latexmk(input_path)
+    returncode = _run_latexmk(input_path, html_mode=True)
     if returncode is not None:
         return returncode
     project_name = _get_project_name(input_path)
-    pdf_path = input_path.with_suffix('.pdf')
+    pdf_path = input_path.with_name(f'{_get_job_name(input_path, html_mode=True)}.pdf')
     output_path = output_directory / f'{project_name}.epub'
     with TemporaryDirectory() as build_directory_name:
         build_directory = Path(build_directory_name)

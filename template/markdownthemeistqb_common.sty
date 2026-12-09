@@ -981,13 +981,19 @@
         \tl_put_right:Nn
           \l_istqb_traceability_matrix_body_tl
           {
-            \cellcolor { istqbbluetableheader }
-            \tl_use:N
-              \g_istqb_translation_traceability_matrix_learning_objective_number_tl
+            \istqb_colored_cell:nn
+              { istqbbluetableheader }
+              {
+                \tl_use:N
+                  \g_istqb_translation_traceability_matrix_learning_objective_number_tl
+              }
             &
-            \cellcolor { istqbbluetableheader }
-            \tl_use:N
-              \g_istqb_translation_traceability_matrix_learning_objective_description_tl
+            \istqb_colored_cell:nn
+              { istqbbluetableheader }
+              {
+                \tl_use:N
+                  \g_istqb_translation_traceability_matrix_learning_objective_description_tl
+              }
           }
         \tl_put_right:NV
           \l_istqb_traceability_matrix_body_tl
@@ -999,19 +1005,21 @@
         \seq_map_inline:Nn
           \g_istqb_learning_objective_chapter_numbers_seq
           {
-            \tl_put_right:Nn
-              \l_istqb_traceability_matrix_body_tl
-              {
-                \cellcolor { istqbgreentableheader } ##1 &
-                \cellcolor { istqbgreentableheader }
-              }
             \prop_get:NnN
               \g_istqb_learning_objective_chapter_names_prop
               { ##1 }
               \l_tmpa_tl
-            \tl_put_right:NV
+            \tl_put_right:Nx
               \l_istqb_traceability_matrix_body_tl
-              \l_tmpa_tl
+              {
+                \exp_not:N \istqb_colored_cell:nn
+                  { istqbgreentableheader }
+                  { ##1 }
+                &
+                \exp_not:N \istqb_colored_cell:nn
+                  { istqbgreentableheader }
+                  { \exp_not:V \l_tmpa_tl }
+              }
             \tl_put_right:NV
               \l_istqb_traceability_matrix_body_tl
               \l_istqb_traceability_matrix_empty_cells_tl
@@ -1026,19 +1034,21 @@
             \clist_map_inline:Nn
               \l_istqb_traceability_matrix_subchapter_numbers_clist
               {
-                \tl_put_right:Nn
-                  \l_istqb_traceability_matrix_body_tl
-                  {
-                    \cellcolor { istqbbluetableheader } ##1.####1 &
-                    \cellcolor { istqbbluetableheader }
-                  }
                 \prop_get:NnN
                   \g_istqb_learning_objective_subchapter_names_prop
                   { ##1.####1 }
                   \l_tmpa_tl
-                \tl_put_right:NV
+                \tl_put_right:Nx
                   \l_istqb_traceability_matrix_body_tl
-                  \l_tmpa_tl
+                  {
+                    \exp_not:N \istqb_colored_cell:nn
+                      { istqbbluetableheader }
+                      { ##1.####1 }
+                    &
+                    \exp_not:N \istqb_colored_cell:nn
+                      { istqbbluetableheader }
+                      { \exp_not:V \l_tmpa_tl }
+                  }
                 \tl_put_right:NV
                   \l_istqb_traceability_matrix_body_tl
                   \l_istqb_traceability_matrix_empty_cells_tl
@@ -1130,7 +1140,7 @@
               \l_tmpb_seq
               \l_tmpa_tl
             \regex_replace_all:nnN
-              { \c{cellcolor} \cB. .*? \cE. | \c{hline} | \c{pagebreak} }
+              { \c{cellcolor} \cB. .*? \cE. | \c{istqb_colored_cell:nn} \cB. .*? \cE. | \c{hline} | \c{pagebreak} }
               { }
               \l_tmpa_tl
             \hbox_set:Nn
@@ -1180,8 +1190,10 @@
           \LTcaptype
           { }
         \istqb_table_clear_tagging_cell_data:
+        \istqb_tag_div_begin:n { istqb-traceability-matrix }
         \tl_use:N
           \l_istqb_traceability_matrix_tl
+        \istqb_tag_div_end:
         \group_end:
         \istqb_table_clear_tagging_cell_data:
         \nointerlineskip
