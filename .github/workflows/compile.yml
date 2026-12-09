@@ -234,7 +234,8 @@ jobs:
           set -ex
           npm install --global @daisy/ace-cli@1.4.6
           for epub in epub/*.epub; do
-            ace --silent --force --subdir --outdir ace "$epub"
+            # The package @daisy/ace-cli installs its command as `ace-cli` rather than `ace`.
+            ace-cli --silent --force --subdir --outdir ace "$epub"
           done
           python3 - ace/*/report.json <<'EOF'
           import json
