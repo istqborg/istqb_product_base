@@ -195,6 +195,70 @@ jobs:
         with:
           name: EPUB
           path: epub/
+  check-ebooks:
+    name: Check EPUB documents
+    # EPUBCheck and DAISY Ace need Java and Node.js, which the Docker image doesn't contain, so we only run them in this
+    # repository rather than in the repositories of ISTQB documents, see also
+    # <https://github.com/istqborg/istqb_product_base/issues/152>. We run them on the runner rather than in a container,
+    # since DAISY Ace uses a headless Chrome, which needs more system libraries than the Docker image contains.
+    if: github.repository == 'istqborg/istqb_product_base'
+    needs:
+      - produce-ebooks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download EPUB documents
+        uses: actions/download-artifact@v8
+        with:
+          name: EPUB
+          path: epub/
+      - name: Check EPUB documents with EPUBCheck
+        env:
+          EPUBCHECK_VERSION: 5.4.0
+          EPUBCHECK_SHA256: 33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c
+        run: |
+          set -ex
+          curl -sSL -o epubcheck.zip "https://github.com/w3c/epubcheck/releases/download/v${EPUBCHECK_VERSION}/epubcheck-${EPUBCHECK_VERSION}.zip"
+          echo "${EPUBCHECK_SHA256}  epubcheck.zip" | sha256sum -c
+          unzip -q epubcheck.zip
+          for epub in epub/*.epub; do
+            java -jar "epubcheck-${EPUBCHECK_VERSION}/epubcheck.jar" --failonwarnings "$epub"
+          done
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Check EPUB documents with DAISY Ace
+        # We use the command-line interface of DAISY Ace with a headless Chrome, which doesn't need a display, unlike the
+        # default interface with Electron. The check fails on critical and serious violations and lists all violations.
+        run: |
+          set -ex
+          npm install --global @daisy/ace-cli@1.4.6
+          for epub in epub/*.epub; do
+            ace --silent --force --subdir --outdir ace "$epub"
+          done
+          python3 - ace/*/report.json <<'EOF'
+          import json
+          import sys
+
+          failed = False
+          for path in sys.argv[1:]:
+              with open(path, encoding='utf-8') as f:
+                  report = json.load(f)
+              for document in report.get('assertions', []):
+                  for assertion in document.get('assertions', []):
+                      if assertion['earl:result']['earl:outcome'] == 'fail':
+                          impact = assertion['earl:test']['earl:impact']
+                          title = assertion['earl:test']['dct:title']
+                          print(f"{path}: {impact} violation {title} in {document['earl:testSubject']['url']}")
+                          failed = failed or impact in ('critical', 'serious')
+          sys.exit(1 if failed else 0)
+          EOF
+      - name: Upload the reports of DAISY Ace
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: EPUB accessibility reports
+          path: ace/
   produce-docx:
     name: Produce DOCX documents
     needs:
