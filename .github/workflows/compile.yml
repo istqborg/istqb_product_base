@@ -226,6 +226,7 @@ jobs:
             java -jar /opt/epubcheck/epubcheck.jar --failonwarnings "$epub"
           done
       - name: Check EPUB documents with DAISY Ace
+        id: ace
         # DAISY Ace fails on critical and serious violations and lists all violations. We use its command-line interface
         # with a headless browser, which doesn't need a display, unlike its default interface with Electron.
         run: |
@@ -258,7 +259,8 @@ jobs:
           sys.exit(1 if failed else 0)
           EOF
       - name: Upload the reports of DAISY Ace
-        if: always()
+        # Only upload the reports if DAISY Ace found critical or serious violations.
+        if: failure() && steps.ace.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
           name: EPUB accessibility reports
