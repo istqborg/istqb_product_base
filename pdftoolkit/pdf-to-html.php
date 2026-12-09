@@ -49,8 +49,8 @@ const EXPECTED_DIAGNOSTICS = [
     'blocked-css',
 ];
 
-/** The resolution of rendered figures: 288 dpi is three image pixels per CSS pixel, which keeps logos sharp. */
-const RESOLUTION_DPI = 288;
+/** The resolution of rendered figures: 300 dpi, the usual resolution of print. */
+const RESOLUTION_DPI = 300;
 
 /** Renders figures with Poppler's `pdftocairo`, which is part of poppler-utils. */
 final class PopplerRasterizer implements GraphicsRasterizer
