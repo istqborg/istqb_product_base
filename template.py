@@ -510,7 +510,7 @@ def _find_files(file_types: Iterable[str], tex_input_paths: Optional[Iterable[Pa
                 return False
             if subdirectory == 'istqb_product_base' and 'languages' not in file_types:
                 return False
-            if subdirectory in {'template', 'schema', 'markdown', 'venv'}:
+            if subdirectory in {'template', 'schema', 'markdown', 'venv', 'vendor'}:  # `vendor`: PHP packages of PDFToolkit
                 return False
             return True
 
