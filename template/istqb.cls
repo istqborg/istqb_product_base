@@ -815,6 +815,27 @@
 \EditInstance{heading}{paragraph}{
   before-vspace = \istqbbeforeparagraphskip - \parskip,
 }
+%%% Paragraph headings such as "Keywords" are tagged one level below the preceding heading of a section, e.g. as `H2`
+%%% in a section, rather than always as `H4`, so that the levels of headings don't skip. Assistive technology uses
+%%% the levels to navigate documents, and accessibility checkers such as DAISY Ace report skipped levels.
+\ExplSyntaxOn
+\AddToHook
+  { cmd / paragraph / before }
+  {
+    \exp_args:Nne
+      \AssignStructureRole
+      { sec / 4 / title }
+      {
+        H
+        \int_eval:n
+          {
+            \int_min:nn
+              { \g_istqb_previous_heading_level_int + 1 }
+              { 6 }
+          }
+      }
+  }
+\ExplSyntaxOff
 %%% Document commands
 \ExplSyntaxOn
 \tl_new:N \g_istqb_current_chapter_name_tl
