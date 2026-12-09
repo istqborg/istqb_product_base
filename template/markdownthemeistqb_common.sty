@@ -27,6 +27,42 @@
       hardLineBreak = { \\ },
     }
   }
+%% With the option `relativeReferences` that we enable below, HTML tags such as `<br>` would otherwise be parsed
+%% as relative references and typeset as hyperlinks, see <https://github.com/Witiko/markdown/pull/607>.
+%% We render `<br>` as a line break and ignore other inline HTML tags. Unlike `\\`, `\newline` also breaks
+%% lines in table cells. With `\RaggedRight` from the package ragged2e, which the class istqb uses, `\newline`
+%% ends the paragraph, so a `<br>` after another `<br>` is in vertical mode, where it adds the space of an empty
+%% line like in HTML. Without ragged2e, the empty box keeps such a line break from being discarded.
+\regex_const:Nn
+  \c_istqb_html_line_break_regex
+  { \A < \s* (?i) br \s* /? \s* > \Z }
+\cs_new_protected:Nn
+  \istqb_render_inline_html_tag:n
+  {
+    \regex_match:NnT
+      \c_istqb_html_line_break_regex
+      { #1 }
+      {
+        \mode_if_horizontal:TF
+          {
+            \hbox:n { }
+            \newline
+          }
+          {
+            \skip_vertical:n
+              { \baselineskip }
+          }
+      }
+  }
+\markdownSetup
+  {
+    htmlOverLinks,
+    renderers = {
+      inlineHtmlTag = {
+        \istqb_render_inline_html_tag:n { #1 }
+      },
+    }
+  }
 
 % Lists
 \markdownSetup
@@ -1130,6 +1166,30 @@
   }
 
 % Images
+%% The alternative text of an image is given by the attribute `alt`. The text in square brackets is not used as
+%% the alternative text, since ISTQB documents use it as the label for references. Without the attribute `alt`,
+%% the caption is used as the alternative text.
+\tl_new:N
+  \l_istqb_image_alt_tl
+\cs_new_protected:Nn
+  \istqb_include_image:nn  % #1: file name, #2: caption
+  {
+    \tl_if_empty:NT
+      \l_istqb_image_alt_tl
+      {
+        \tl_set:Nn
+          \l_istqb_image_alt_tl
+          { #2 }
+      }
+    \tl_if_empty:NTF
+      \l_istqb_image_alt_tl
+      { \includegraphics { #1 } }
+      {
+        \includegraphics
+          [ alt = \l_istqb_image_alt_tl ]
+          { #1 }
+      }
+  }
 \markdownSetup
   {
     linkAttributes,
@@ -1137,11 +1197,11 @@
       image = {
         \bool_if:NTF
           \g_istqb_intable_bool
-          { \includegraphics { #3 } }
+          { \istqb_include_image:nn { #3 } { #4 } }
           {
             \begin{figure}
               \centering
-              \includegraphics { #3 }
+              \istqb_include_image:nn { #3 } { #4 }
               \tl_if_empty:nF
                 { #4 }
                 { \caption { #4 } }
@@ -1163,9 +1223,19 @@
           {
             renderers = {
               attributeKeyValue = {
-                \setkeys  % Pass the key-value
-                { Gin } % to graphicx package
-                { { ##1 } = { ##2 } }
+                \str_if_eq:nnTF
+                  { ##1 }
+                  { alt }
+                  {
+                    \tl_set:Nn
+                      \l_istqb_image_alt_tl
+                      { ##2 }
+                  }
+                  {
+                    \setkeys  % Pass the key-value
+                    { Gin } % to graphicx package
+                    { { ##1 } = { ##2 } }
+                  }
               },
             },
           }
@@ -1421,6 +1491,7 @@
                                             \use:c { end istqb learning subobjectives }
                                             \use:c { end istqb subobjectives }
                                             \group_end:
+                                            \istqb_skip_after_learning_subobjectives:
                                             \istqb_negative_skip_after_last_subobjective:
                                           },
                                         }

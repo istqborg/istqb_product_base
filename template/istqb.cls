@@ -573,7 +573,7 @@
     \par \vspace { 0.3in }
     \leaders \vrule width \textwidth \vskip 1pt
     \par \vfill \vfill
-    \includegraphics [ height = 1.2in ] { \g_istqb_logo_tl }
+    \includegraphics [ height = 1.2in, alt = \istqborgname ] { \g_istqb_logo_tl }
     \seq_if_empty:NTF
       \g_istqb_third_parties_seq
       { \par \vfill \vfill \vfill \vfill \vfill \vfill }
@@ -630,6 +630,7 @@
                         align = c,
                         width = 2in,
                         height = 0.4in,
+                        alt = { ##1 },
                       ]
                   }
                 \tl_put_right:Nx
@@ -895,8 +896,9 @@
       {
         \par
         \kern -0.03in
+        %% Unlike `\enspace`, which is a kern, unbreakable glue of the same width gives a space in the tagged text.
         \paragraph
-          { ##1 \enspace ##2 }
+          { ##1 \nobreak \hskip 0.5em \relax ##2 }
         \par
         \leavevmode
       }
@@ -905,14 +907,29 @@
     \par
     \kern 0.12in
   }
+%%% Rows are separated rather than terminated by `\\`. Otherwise, the code that runs after the last subobjective
+%%% would start a new row, which would be empty but still present in the tagged PDF.
+\bool_new:N
+  \g_istqb_first_subobjective_bool
+\dim_new:N
+  \g_istqb_subobjective_strut_dim
 \newenvironment
   { istqb subobjectives }
   {
+    \bool_gset_true:N
+      \g_istqb_first_subobjective_bool
     \cs_gset:cpn
       { istqb subobjective }
       ##1##2
       {
-        ##1 & ##2 \\[0.07in]
+        \bool_if:NTF
+          \g_istqb_first_subobjective_bool
+          {
+            \bool_gset_false:N
+              \g_istqb_first_subobjective_bool
+          }
+          { \\[0.07in] }
+        ##1 & ##2
       }
     \LTpre=0.08in
     \LTpost=0.12in
@@ -921,9 +938,23 @@
       { @{} p{1in} @{} p{\dimexpr(\linewidth - 1in)} @{} }
   }
   {
+    \dim_gset:Nn
+      \g_istqb_subobjective_strut_dim
+      { \box_ht:N \@arstrutbox + \box_dp:N \@arstrutbox }
+    \bool_if:NF
+      \g_istqb_first_subobjective_bool
+      { \\[0.07in] }
     \end
       { longtable }
     \istqb_negative_skip_after_last_subobjective:
+  }
+%%% Before rows were separated rather than terminated, the code after the last learning objective started an empty
+%%% row. This function reproduces its vertical space after the table, so that the layout stays the same.
+\cs_new_protected:Nn
+  \istqb_skip_after_learning_subobjectives:
+  {
+    \par
+    \kern \g_istqb_subobjective_strut_dim
   }
 \cs_new:Nn
   \istqb_negative_skip_after_last_subobjective:
