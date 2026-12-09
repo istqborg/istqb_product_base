@@ -6,8 +6,12 @@ A pandoc reader for HTML that PDFToolkit derived from the tagged PDF documents o
 2. The list of print pages, page breaks, and page numbers in the table of contents are dropped.
 3. Headings that the document's own table of contents doesn't list are not listed in the navigation of the EPUB.
 4. Structural wrappers (`Sect`, `Part`, `Div`) are flattened, so that pandoc can split chapters at headings.
-5. Floats with a caption and an image become figures.
-6. List labels from the PDF are kept, and lists are marked, so that reading systems add no markers of their own.
+5. Floats with a caption and an image become figures, with the label inline in the caption.
+6. A first table row with a single header cell that spans all columns becomes the caption of the table. This is how
+   latex-lab tags the captions of `longtable`s.
+7. List labels from the PDF are kept, and lists are marked, so that reading systems add no markers of their own.
+8. Labels such as section numbers in the table of contents are separated from the following text by a space.
+9. Centered paragraphs stay centered: pandoc drops the attributes of paragraphs, so they are wrapped in a `div`.
 
 See also <https://github.com/istqborg/istqb_product_base/issues/152>.
 ]]
@@ -61,6 +65,38 @@ local function prepend_label(blocks, label)
   return false
 end
 
+-- Insert a space after a label that is directly followed by text, e.g. a section number in the table of contents.
+local function separate_labels(inlines)
+  local result = pandoc.Inlines {}
+  for index, inline in ipairs(inlines) do
+    result:insert(inline)
+    local following = inlines[index + 1]
+    if inline.t == 'Span' and se_type(inline) == 'Lbl' and following and following.t ~= 'Space' then
+      local text = pandoc.utils.stringify(inline)
+      if not text:match('%s$') then
+        result:insert(pandoc.Space())
+      end
+    end
+  end
+  return result
+end
+
+-- Turn a first table row with a single header cell that spans all columns into the caption of the table.
+local function caption_from_first_row(tbl)
+  local rows = tbl.head.rows
+  if #rows < 1 or #rows[1].cells ~= 1 or #tbl.caption.long > 0 then
+    return nil
+  end
+  local cell = rows[1].cells[1]
+  if cell.col_span ~= #tbl.colspecs then
+    return nil
+  end
+  tbl.caption.long = cell.contents
+  rows:remove(1)
+  tbl.head.rows = rows
+  return tbl
+end
+
 local function mark_list(list)
   for _, item in ipairs(list.content) do
     local label = take_label(item)
@@ -78,6 +114,7 @@ function Reader(input, opts)
   -- Pandoc unwraps `<aside>` and drops empty paragraphs, which can be targets of links.
   html = html:gsub('<aside([%s>])', '<div%1'):gsub('</aside>', '</div>')
   html = html:gsub('<p id="([^"]+)"[^>]*></p>', '<div id="%1"></div>')
+  html = html:gsub('(<p [^>]-class="center"[^>]*>.-</p>)', '<div class="center">%1</div>')
   local targets, listed_headings, has_contents = {}, {}, false
   for target in html:gmatch('href="#([^"]+)"') do
     targets[target] = true
@@ -116,6 +153,8 @@ function Reader(input, opts)
         end
       end
     end,
+    Inlines = separate_labels,
+    Table = caption_from_first_row,
     -- List only the headings from the document's own table of contents in the navigation of the EPUB.
     Header = function(header)
       if has_contents and not listed_headings[header.identifier] then
@@ -139,6 +178,14 @@ function Reader(input, opts)
           end
         end
         if caption ~= nil and has_image then
+          -- latex-lab tags the caption as a label followed by a paragraph; put the label into the paragraph.
+          local first = caption[1]
+          if first and first.t == 'Plain' and #first.content == 1 and se_type(first.content[1]) == 'Lbl' then
+            local rest = pandoc.Blocks { table.unpack(caption, 2) }
+            if prepend_label(rest, first.content[1]) then
+              caption = rest
+            end
+          end
           return pandoc.Figure(content, { long = caption }, { id = div.identifier })
         end
         return div.content

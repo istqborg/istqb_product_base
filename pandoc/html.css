@@ -1,0 +1,7 @@
+/* Styles for HTML documents only, in addition to `istqb.css`. Reading systems lay out EPUB documents themselves. */
+
+body {
+  margin: 0 auto;
+  max-width: 50em;
+  padding: 0 1em;
+}

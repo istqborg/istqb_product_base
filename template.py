@@ -59,7 +59,9 @@ PDFTOOLKIT_DIRECTORY = ROOT_DIRECTORY / 'pdftoolkit'
 PDFTOOLKIT_DRIVER = PDFTOOLKIT_DIRECTORY / 'pdf-to-html.php'
 PANDOC_DIRECTORY = ROOT_DIRECTORY / 'pandoc'
 PANDOC_HTML_READER = PANDOC_DIRECTORY / 'istqb-html.lua'
-PANDOC_EPUB_CSS = PANDOC_DIRECTORY / 'epub.css'
+PANDOC_CSS = PANDOC_DIRECTORY / 'istqb.css'
+PANDOC_HTML_CSS = PANDOC_DIRECTORY / 'html.css'
+PANDOC_HTML_FILTER = PANDOC_DIRECTORY / 'html.lua'
 
 PANDOC_INPUT_FORMAT = 'commonmark'
 PANDOC_EXTENSIONS = ['bracketed_spans', 'fancy_lists', 'pipe_tables', 'raw_attribute']
@@ -1404,6 +1406,29 @@ def _derive_html_from_pdf(pdf_path: Path, html_path: Path, css_path: Optional[Pa
     return None
 
 
+def _convert_derived_html(input_path: Path, html_path: Path, output_path: Path, *arguments: str) -> Optional[int]:
+    """
+    Convert HTML derived from tagged PDF to another format with pandoc and the reader `pandoc/istqb-html.lua`.
+
+    The reader cleans up the HTML from PDFToolkit, e.g. it keeps MathML and drops page numbers, and the stylesheet
+    `pandoc/istqb.css` reproduces the design of the PDF documents. Return a non-zero exit status on failure and `None`
+    otherwise.
+    """
+    result = subprocess.run([
+        'pandoc', f'--from={PANDOC_HTML_READER}', f'--css={PANDOC_CSS}', *arguments, f'--output={output_path}',
+        f'{html_path}',
+    ], capture_output=True, text=True, timeout=600)
+    if result.returncode != 0:
+        LOGGER.error(
+            'Converting file "%s" with pandoc returned non-zero exit status %d and the following output:\n\n%s\n',
+            html_path, result.returncode, result.stderr,
+        )
+        return result.returncode
+    for line in result.stderr.splitlines():
+        LOGGER.warning('Pandoc reported for file "%s": %s', input_path, line)
+    return None
+
+
 def _compile_tex_file_to_html(input_path: Path, output_directory: Path) -> Union[int, Optional[Path]]:
     if not _should_compile_tex_file_to_html(input_path):
         return
@@ -1412,9 +1437,21 @@ def _compile_tex_file_to_html(input_path: Path, output_directory: Path) -> Union
         return returncode
     project_name = _get_project_name(input_path)
     output_path = output_directory / project_name / input_path.with_suffix('.html').name
-    returncode = _derive_html_from_pdf(input_path.with_suffix('.pdf'), output_path)
-    if returncode is not None:
-        return returncode
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory() as build_directory_name:
+        build_directory = Path(build_directory_name)
+        html_path = build_directory / input_path.with_suffix('.html').name
+        css_path = build_directory / 'latex.css'
+        returncode = _derive_html_from_pdf(input_path.with_suffix('.pdf'), html_path, css_path)
+        if returncode is not None:
+            return returncode
+        # A single self-contained HTML file with the stylesheets and the figures embedded.
+        returncode = _convert_derived_html(
+            input_path, html_path, output_path, '--to=html5', '--standalone', '--embed-resources',
+            f'--css={css_path}', f'--css={PANDOC_HTML_CSS}', f'--lua-filter={PANDOC_HTML_FILTER}',
+        )
+        if returncode is not None:
+            return returncode
     return output_path
 
 
@@ -1473,20 +1510,12 @@ def _compile_tex_file_to_epub(input_path: Path, output_directory: Path) -> Union
         cover_path = build_directory / 'cover.png'
         _run_command('pdftocairo', '-png', '-singlefile', '-f', '1', '-l', '1', '-scale-to', '1600', f'{pdf_path}',
                      f'{cover_path.with_suffix("")}')
-        # The custom reader keeps MathML and the structure of the HTML document, see the file `pandoc/istqb-html.lua`.
-        result = subprocess.run([
-            'pandoc', f'--from={PANDOC_HTML_READER}', '--to=epub3', '--split-level=1', '--toc-depth=3',
-            '--epub-title-page=false', f'--epub-cover-image={cover_path}', f'--css={PANDOC_EPUB_CSS}', f'--css={css_path}',
-            f'--metadata-file={metadata_path}', f'--output={output_path}', f'{html_path}',
-        ], capture_output=True, text=True, timeout=600)
-        if result.returncode != 0:
-            LOGGER.error(
-                'Converting file "%s" to EPUB returned non-zero exit status %d and the following output:\n\n%s\n',
-                html_path, result.returncode, result.stderr,
-            )
-            return result.returncode
-        for line in result.stderr.splitlines():
-            LOGGER.warning('Pandoc reported for file "%s": %s', input_path, line)
+        returncode = _convert_derived_html(
+            input_path, html_path, output_path, '--to=epub3', '--split-level=1', '--toc-depth=3', '--epub-title-page=false',
+            f'--epub-cover-image={cover_path}', f'--css={css_path}', f'--metadata-file={metadata_path}',
+        )
+        if returncode is not None:
+            return returncode
     return output_path
 
 
