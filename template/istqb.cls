@@ -519,6 +519,36 @@
 \seq_new:N \g_istqb_third_parties_seq
 \prop_new:N \g_istqb_third_party_logos_prop
 \RequirePackage{graphbox}
+%%% To implement keys such as `align`, the package graphbox wraps every image into a `\parbox`. latex-lab tags the `\parbox`
+%%% as an empty structure after the image, which ends the paragraph with the image: e.g., the second logo of a third party
+%%% on the landing page wouldn't be centered in HTML and EPUB derived from the tagged PDF. Unless an image uses a key of
+%%% graphbox, we include it without the wrapper, which has the same dimensions as the image.
+\cs_new:Npn \__istqb_graphbox_settings:
+  {
+    \Gin@box@align \Gin@box@hsmash \Gin@box@hshift \Gin@box@vshift
+    \Gin@box@lmargin \Gin@box@rmargin \Gin@box@tmargin \Gin@box@bmargin
+    \legacy_if:nT { Gin@box@hide } { hide }
+    \legacy_if:nT { Gin@box@vsmash } { vsmash }
+  }
+\tl_const:Ne \c__istqb_graphbox_defaults_tl { \__istqb_graphbox_settings: }
+\tl_new:N \l__istqb_graphbox_settings_tl
+\cs_new_eq:NN \__istqb_graphbox_setfile:nnn \Gin@setfile
+\cs_set_protected:Npn \Gin@setfile #1#2#3
+  {
+    \tl_set:Ne \l__istqb_graphbox_settings_tl { \__istqb_graphbox_settings: }
+    \tl_if_eq:NNTF \l__istqb_graphbox_settings_tl \c__istqb_graphbox_defaults_tl
+      { \old@box@Gin@setfile {#1} {#2} {#3} }
+      { \__istqb_graphbox_setfile:nnn {#1} {#2} {#3} }
+  }
+%%% For the same reason, we don't use the key `align = c` of graphbox for the logos of third parties. Instead, we move each
+%%% logo by the same amount as `align = c` does: down by half its height and up by 0.580645161ex.
+\cs_new_protected:Nn
+  \istqb_center_logo_vertically:n
+  {
+    \raisebox
+      { \dim_eval:n { 0.580645161ex - 0.5 \height } }
+      { #1 }
+  }
 \newcommand
   \istqblandingpage
   {
@@ -627,20 +657,20 @@
               { ##1 }
               \l_tmpa_tl
               {
-                \tl_set:Nn
+                \tl_set:Nx
                   \l_tmpb_tl
                   {
-                    \includegraphics
-                      [
-                        align = c,
-                        width = 2in,
-                        height = 0.4in,
-                        alt = { ##1 },
-                      ]
+                    \exp_not:N \istqb_center_logo_vertically:n
+                      {
+                        \exp_not:N \includegraphics
+                          [
+                            width = 2in,
+                            height = 0.4in,
+                            alt = { \exp_not:n { ##1 } },
+                          ]
+                          { \l_tmpa_tl }
+                      }
                   }
-                \tl_put_right:Nx
-                  \l_tmpb_tl
-                  { { \l_tmpa_tl } }
                 \seq_put_right:NV
                   \l_tmpa_seq
                   \l_tmpb_tl
