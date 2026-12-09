@@ -21,7 +21,6 @@ lastpage
 latexmk
 lipsum
 ltablex
-make4ht
 makeindex
 mwe
 newunicodechar
@@ -31,7 +30,6 @@ tcolorbox
 texlogfilter
 tex-gyre
 tex-gyre-math
-tex4ebook
 tocbibind
 unicode-math
 xltabular

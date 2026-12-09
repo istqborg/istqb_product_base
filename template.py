@@ -55,8 +55,6 @@ except InvalidGitRepositoryError:
     CURRENT_REPOSITORY = None
 
 LATEXMKRC = ROOT_DIRECTORY / 'latexmkrc'
-ISTQB_CFG = ROOT_DIRECTORY / 'istqb.cfg'
-ISTQB_MK4 = ROOT_DIRECTORY / 'istqb.mk4'
 PDFTOOLKIT_DIRECTORY = ROOT_DIRECTORY / 'pdftoolkit'
 PDFTOOLKIT_DRIVER = PDFTOOLKIT_DIRECTORY / 'pdf-to-html.php'
 PANDOC_DIRECTORY = ROOT_DIRECTORY / 'pandoc'
@@ -448,7 +446,7 @@ def _find_files(file_types: Iterable[str], tex_input_paths: Optional[Iterable[Pa
         def keep_path(file_type: str, path: Path) -> bool:
             if path.name.startswith('.'):
                 return False
-            if path.name in {'template.py', 'check-yaml.lua', 'istqb.cfg', 'istqb.mk4', 'latexmkrc', 'requirements.txt'}:
+            if path.name in {'template.py', 'check-yaml.lua', 'latexmkrc', 'requirements.txt'}:
                 return False
             if path.name.startswith('markdowntheme'):
                 return False
@@ -1867,7 +1865,7 @@ def main():
     parser = ArgumentParser(
         prog='template.py',
         description='Process ISTQB documents written with the LaTeX+Markdown template',
-        epilog='This program requires that Git, LibreOffice, Pandoc, PHP, Poppler, TeX Live and Tidy HTML5 are installed.',
+        epilog='This program requires that Git, LibreOffice, Pandoc, PHP, Poppler, and TeX Live are installed.',
     )
     subparsers = parser.add_subparsers()
 
