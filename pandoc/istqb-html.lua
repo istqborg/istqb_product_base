@@ -18,6 +18,8 @@ A pandoc reader for HTML that PDFToolkit derived from the tagged PDF documents o
     "HTML mode" in the class istqb.
 11. Code contains only text: pandoc would otherwise split code with nested elements, such as a superscript, into
     several pieces with the same identifier. Duplicate identifiers are dropped.
+12. Paragraphs that are targets of links, such as the paragraph with the image of a figure, keep their identifiers
+    as empty spans at their start, because pandoc drops the attributes of paragraphs.
 
 See also <https://github.com/istqborg/istqb_product_base/issues/152>.
 ]]
@@ -157,17 +159,24 @@ function Reader(input, opts)
   local html = tostring(input)
   html = html:gsub('<nav[^>]-doc%-pagelist.-</nav>', '')
   html = html:gsub('<span[^>]-%srole="doc%-pagebreak"[^>]*></span>', '')
-  -- Pandoc unwraps `<aside>` and drops empty paragraphs, which can be targets of links.
-  html = html:gsub('<aside([%s>])', '<div%1'):gsub('</aside>', '</div>')
-  html = html:gsub('<p id="([^"]+)"[^>]*></p>', '<div id="%1"></div>')
-  html = html:gsub('(<p [^>]-class="center"[^>]*>.-</p>)', '<div class="center">%1</div>')
-  html = html:gsub('(<code[%s>][^>]*>?)(.-)(</code>)', function(open, inner, close)
-    return open .. inner:gsub('<[^>]+>', '') .. close
-  end)
   local targets, listed_headings, has_contents = {}, {}, false
   for target in html:gmatch('href="#([^"]+)"') do
     targets[target] = true
   end
+  -- Pandoc unwraps `<aside>` and drops empty paragraphs, which can be targets of links.
+  html = html:gsub('<aside([%s>])', '<div%1'):gsub('</aside>', '</div>')
+  html = html:gsub('<p id="([^"]+)"[^>]*></p>', '<div id="%1"></div>')
+  -- Pandoc also drops the identifiers of other paragraphs, e.g. of the paragraph with the image of a figure, which
+  -- latex-lab makes the target of links to the figure. Keep those that are targets as empty spans.
+  html = html:gsub('(<p%f[%s][^>]-%sid="([^"]+)"[^>]*>)', function(open, id)
+    if targets[id] then
+      return open .. ('<span id="%s"></span>'):format(id)
+    end
+  end)
+  html = html:gsub('(<p [^>]-class="center"[^>]*>.-</p>)', '<div class="center">%1</div>')
+  html = html:gsub('(<code[%s>][^>]*>?)(.-)(</code>)', function(open, inner, close)
+    return open .. inner:gsub('<[^>]+>', '') .. close
+  end)
   for target in html:gmatch('<li[^>]-data%-pdf%-se%-type="TOCI"[^>]*>%s*<a[^>]-href="#([^"]+)"') do
     listed_headings[target] = true
     has_contents = true
