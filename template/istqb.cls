@@ -1473,14 +1473,29 @@
   \l_istqb_external_document_basename_tl
 \int_new:N
   \l_istqb_external_document_last_page_int
+%%% The pages are included as images. Their alternative text says which page of how many it is, e.g. "Page 5 of 12".
+\cs_new:Nn
+  \istqb_structure_tables_alt:n
+  {
+    \istqbpagename
+    \c_space_tl
+    #1
+    \c_space_tl
+    \istqboutofname
+    \c_space_tl
+    \int_use:N
+      \l_istqb_external_document_last_page_int
+  }
 \cs_new_protected:Nn
   \istqb_structure_tables:n
   {
-    \pdfximage
+    %%% Unlike `\pdfximage`, which only exists in pdfTeX, `\graphics_get_pagecount:nN` works with LuaTeX.
+    \graphics_get_pagecount:nN
       { #1.pdf }
+      \l_tmpa_tl
     \int_set:Nn
       \l_istqb_external_document_last_page_int
-      { \the\pdflastximagepages }
+      { \l_tmpa_tl }
     % Overview
     \istqblandscapebegin
     \int_compare:nNnTF
@@ -1491,6 +1506,7 @@
             page = 4,
             trim = {1.75cm~7.5cm~1.75cm~0.75cm},
             clip,
+            alt = { \istqb_structure_tables_alt:n { 4 } },
           ]
           { #1 }
       }
@@ -1503,6 +1519,7 @@
             keepaspectratio,
             width = \linewidth,
             height = 0.5\paperheight,
+            alt = { \istqb_structure_tables_alt:n { 1 } },
           ]
           { #1 }
       }
@@ -1515,10 +1532,11 @@
         \centering
         \includegraphics
           [
-            page = #1,
+            page = ##1,
             height = 0.7\paperheight,
             trim = {0.75cm~0.75cm~0.75cm~0.75cm},
             clip,
+            alt = { \istqb_structure_tables_alt:n { ##1 } },
           ]
           { #1 }
         \par
