@@ -25,7 +25,6 @@ EOF
 RUN <<EOF
 set -ex
 # Install PDFToolkit, which derives HTML from tagged PDF, see pdftoolkit/pdf-to-html.php
-php -r 'exit(PHP_VERSION_ID >= 80400 && PHP_INT_SIZE === 8 ? 0 : 1);'
 composer install --working-dir=/opt/istqb_product_base/pdftoolkit --no-dev --no-interaction --classmap-authoritative
 EOF
 RUN <<EOF
