@@ -57,6 +57,8 @@ except InvalidGitRepositoryError:
 LATEXMKRC = ROOT_DIRECTORY / 'latexmkrc'
 ISTQB_CFG = ROOT_DIRECTORY / 'istqb.cfg'
 ISTQB_MK4 = ROOT_DIRECTORY / 'istqb.mk4'
+PDFTOOLKIT_DIRECTORY = ROOT_DIRECTORY / 'pdftoolkit'
+PDFTOOLKIT_DRIVER = PDFTOOLKIT_DIRECTORY / 'pdf-to-html.php'
 
 PANDOC_INPUT_FORMAT = 'commonmark'
 PANDOC_EXTENSIONS = ['bracketed_spans', 'fancy_lists', 'pipe_tables', 'raw_attribute']
@@ -1331,9 +1333,12 @@ def _get_latexmk_arguments(input_path: Path) -> List[str]:
     return ['-r', f'{LATEXMKRC}', f'-jobname={input_path.stem}', f'-pretex={document_metadata}', f'{input_path}']
 
 
-def _compile_tex_file_to_pdf(input_path: Path, previous_continuous: bool) -> Union[int, Optional[Path]]:
-    if not _should_compile_tex_file_to_pdf(input_path):
-        return
+def _run_latexmk(input_path: Path, previous_continuous: bool = False) -> Optional[int]:
+    """
+    Compile a TeX file to tagged PDF with latexmk, producing a PDF file with the same basename.
+
+    Return the exit status of latexmk if it failed and `None` otherwise.
+    """
     latexmk_arguments = _get_latexmk_arguments(input_path)
     if previous_continuous:
         _run_command('latexmk', '-pvc', *latexmk_arguments, timeout=None)
@@ -1357,18 +1362,63 @@ def _compile_tex_file_to_pdf(input_path: Path, previous_continuous: bool) -> Uni
             message = '\n\n'.join(message_parts)
             LOGGER.error(f'{message}\n', *message_arguments)
             return e.returncode
+    return None
+
+
+def _compile_tex_file_to_pdf(input_path: Path, previous_continuous: bool) -> Union[int, Optional[Path]]:
+    if not _should_compile_tex_file_to_pdf(input_path):
+        return
+    returncode = _run_latexmk(input_path, previous_continuous)
+    if returncode is not None:
+        return returncode
     project_name = _get_project_name(input_path)
     output_path = Path(f'{project_name}.pdf')
     input_path.with_suffix('.pdf').rename(output_path)
     return output_path
 
 
-def _compile_tex_file_to_html(input_path: Path, output_directory: Path) -> Optional[Path]:
+def _derive_html_from_pdf(pdf_path: Path, html_path: Path, css_path: Optional[Path] = None) -> Optional[int]:
+    """
+    Derive HTML from a tagged PDF file with PDFToolkit, see file `pdftoolkit/pdf-to-html.php`.
+
+    The HTML file is self-contained: figures are embedded as `data:` URIs. If `css_path` is given, also write the
+    stylesheets that LaTeX attached to the PDF file to it. Return a non-zero exit status if the derivation failed or
+    if PDFToolkit reported an unexpected diagnostic, and `None` otherwise.
+    """
+    html_path.parent.mkdir(parents=True, exist_ok=True)
+    arguments = ['php', f'{PDFTOOLKIT_DRIVER}', f'{pdf_path}', f'{html_path}']
+    if css_path is not None:
+        arguments.append(f'{css_path}')
+    result = subprocess.run(arguments, capture_output=True, text=True, timeout=600)
+    if result.returncode not in (0, 2):
+        LOGGER.error(
+            'Deriving HTML from file "%s" returned non-zero exit status %d and the following output:\n\n%s\n',
+            pdf_path, result.returncode, result.stderr,
+        )
+        return result.returncode
+    report = json.loads(result.stdout)
+    for diagnostic in report['diagnostics']:
+        log = LOGGER.debug if diagnostic['expected'] else LOGGER.error
+        log(
+            'PDFToolkit reported diagnostic "%s" for file "%s": %s (source: %s)',
+            diagnostic['code'], pdf_path, diagnostic['message'], diagnostic['source'],
+        )
+    if result.returncode != 0:
+        return result.returncode
+    return None
+
+
+def _compile_tex_file_to_html(input_path: Path, output_directory: Path) -> Union[int, Optional[Path]]:
     if not _should_compile_tex_file_to_html(input_path):
         return
+    returncode = _run_latexmk(input_path)
+    if returncode is not None:
+        return returncode
     project_name = _get_project_name(input_path)
     output_path = output_directory / project_name / input_path.with_suffix('.html').name
-    _run_command('make4ht', '-s', '-c', f'{ISTQB_CFG}', '-e', f'{ISTQB_MK4}', '-d', f'{output_path.parent}', f'{input_path}', timeout=600)
+    returncode = _derive_html_from_pdf(input_path.with_suffix('.pdf'), output_path)
+    if returncode is not None:
+        return returncode
     return output_path
 
 
@@ -1619,6 +1669,13 @@ def _should_compile_tex_file(input_path: Path) -> bool:
     return bool(referenced_paths & changed_paths)
 
 
+def _ignore_when_copying_root_directory(directory: str, filenames: List[str]) -> List[str]:
+    # The PHP packages of PDFToolkit are only used from `ROOT_DIRECTORY`, see `PDFTOOLKIT_DRIVER`.
+    if Path(directory).resolve() == PDFTOOLKIT_DIRECTORY.resolve():
+        return [filename for filename in filenames if filename == 'vendor']
+    return []
+
+
 def _compile_tex_files(
     compile_fn: 'CompilationFunction',
     *args,
@@ -1649,7 +1706,7 @@ def _compile_tex_files(
                 shutil.rmtree(ROOT_COPY_DIRECTORY)
             except FileNotFoundError:
                 pass
-            shutil.copytree(ROOT_DIRECTORY, ROOT_COPY_DIRECTORY)
+            shutil.copytree(ROOT_DIRECTORY, ROOT_COPY_DIRECTORY, ignore=_ignore_when_copying_root_directory)
 
             _validate_files(file_types=['all'], silent=True)
             if compile_fn in (_compile_tex_file_to_docx, _compile_tex_file_to_md):
@@ -1751,7 +1808,6 @@ def _exit_because_tex4ht_is_disabled(output_format: str) -> None:
 
 
 def compile_tex_files_to_html(args: Namespace) -> None:
-    _exit_because_tex4ht_is_disabled('HTML')
     input_paths = sorted(map(Path, args.filenames)) if args.filenames else None
     _compile_tex_files_to_html(Path(args.outputdir), input_paths, args.full_compile)
 
@@ -1776,7 +1832,7 @@ def main():
     parser = ArgumentParser(
         prog='template.py',
         description='Process ISTQB documents written with the LaTeX+Markdown template',
-        epilog='This program requires that Git, LibreOffice, Pandoc, TeX Live and Tidy HTML5 are installed.',
+        epilog='This program requires that Git, LibreOffice, Pandoc, PHP, Poppler, TeX Live and Tidy HTML5 are installed.',
     )
     subparsers = parser.add_subparsers()
 
@@ -1850,7 +1906,7 @@ def main():
 
     parser_compile_tex_to_html = subparsers.add_parser(
         'compile-tex-to-html',
-        help='Compile all TeX files in this repository to HTML (currently disabled)',
+        help='Compile all TeX files in this repository to HTML',
     )
     parser_compile_tex_to_html.add_argument(
         '--full-compile',

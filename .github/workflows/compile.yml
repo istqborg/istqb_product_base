@@ -141,6 +141,10 @@ jobs:
           pip install -r requirements.txt --break-system-packages
           retry -t 30 -d 60 tlmgr update --self --all
           retry -t 30 -d 60 tlmgr install $(sort -u DEPENDS.txt)
+          # The Docker image is only rebuilt on the branch main, so it may not contain PHP and PDFToolkit yet.
+          apt-get -qy update
+          apt-get -qy install --no-install-recommends composer php-cli php-mbstring php-xml poppler-utils
+          composer install --working-dir=pdftoolkit --no-dev --no-interaction --classmap-authoritative
       - name: Compile LaTeX documents to HTML
         run: istqb-template compile-tex-to-html html/
       - name: Upload HTML documents
@@ -180,6 +184,10 @@ jobs:
           pip install -r requirements.txt --break-system-packages
           retry -t 30 -d 60 tlmgr update --self --all
           retry -t 30 -d 60 tlmgr install $(sort -u DEPENDS.txt)
+          # The Docker image is only rebuilt on the branch main, so it may not contain PHP and PDFToolkit yet.
+          apt-get -qy update
+          apt-get -qy install --no-install-recommends composer php-cli php-mbstring php-xml poppler-utils
+          composer install --working-dir=pdftoolkit --no-dev --no-interaction --classmap-authoritative
       - name: Compile LaTeX documents to EPUB
         run: istqb-template compile-tex-to-epub epub/
       - name: Upload EPUB documents

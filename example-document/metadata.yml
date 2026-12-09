@@ -30,3 +30,6 @@ provided-by:
 variables:
   foo: bar
   bar: baz
+# Outputs besides PDF, which are derived from the tagged PDF document
+html-output: true
+epub-output: true
