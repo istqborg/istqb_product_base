@@ -1,5 +1,5 @@
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{istqb}[2026/12/08 2.0.0 LaTeX class for ISTQB Documents]
+\ProvidesClass{istqb}[2026/12/09 2.0.0 LaTeX class for ISTQB Documents]
 
 % Fonts
 \LoadClass[10pt]{article}
