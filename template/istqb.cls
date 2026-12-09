@@ -332,6 +332,11 @@
 % Table of Contents
 \setcounter{tocdepth}{3}  % Show level 1 up to level 3 of headings.
 \setcounter{section}{-1}  % Start sections from 0.
+%% In the table of contents and in the lists of tables and figures, section numbers, titles, and page numbers are only
+%% separated by boxes and leaders, which produce no space characters in tagged PDF. Assistive technology and text
+%% extraction would then read e.g. "0.1Dictionary of basic terms6". A space character of zero width separates them.
+\AddToHook{contentsline/number/after}{\pdffakespace}
+\AddToHook{contentsline/page/before}{\pdffakespace}
 \newcommand\istqbtableofcontents{%
   \clearpage
   \phantomsection
