@@ -129,7 +129,8 @@ function main(array $arguments): int
         deriver: new HtmlDeriver(
             policy: new DerivationPolicy(
                 // Render each figure as a whole from its structure `BBox`. In the default semantic profile, images
-                // with a soft mask (e.g. PNG files with an alpha channel) are rendered as a whole page.
+                // with a soft mask (e.g. PNG files with an alpha channel) are rendered as a whole page, see
+                // <https://github.com/PDFToolkit/pdf-to-html/issues/4>.
                 preferVisualFigures: true,
                 // The PDF documents are produced by our own build, so we keep the stylesheets that latex-lab
                 // attaches to them: CSS for lists and for the alignment of MathML.

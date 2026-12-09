@@ -8,7 +8,8 @@ A pandoc reader for HTML that PDFToolkit derived from the tagged PDF documents o
 4. Structural wrappers (`Sect`, `Part`, `Div`) are flattened, so that pandoc can split chapters at headings.
 5. Floats with a caption and an image become figures, with the label inline in the caption.
 6. A first table row with a single header cell that spans all columns becomes the caption of the table. This is how
-   latex-lab tags the captions of `longtable`s.
+   latex-lab tags the captions of `longtable`s, see <https://github.com/latex3/tagging-project/issues/1764>. Tables
+   that already have a caption are left alone.
 7. List labels from the PDF are kept, and lists are marked, so that reading systems add no markers of their own.
 8. Labels such as section numbers in the table of contents are separated from the following text by a space.
 9. Centered paragraphs stay centered: pandoc drops the attributes of paragraphs, so they are wrapped in a `div`.
