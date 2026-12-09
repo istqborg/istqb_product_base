@@ -4,7 +4,7 @@ RUN <<EOF
 set -ex
 # Install OS dependencies
 apt -qy update
-apt -qy install --no-install-recommends git pandoc python3 python3-pip retry tidy wget
+apt -qy install --no-install-recommends composer git pandoc php-cli php-mbstring php-xml poppler-utils python3 python3-pip retry tidy wget
 # Configure Git to consider all directories safe
 git config --system --add safe.directory '*'
 EOF
@@ -21,6 +21,12 @@ RUN <<EOF
 set -ex
 # Install Python packages
 pip install -r /opt/istqb_product_base/requirements.txt --break-system-packages
+EOF
+RUN <<EOF
+set -ex
+# Install PDFToolkit, which derives HTML from tagged PDF, see pdftoolkit/pdf-to-html.php
+php -r 'exit(PHP_VERSION_ID >= 80400 && PHP_INT_SIZE === 8 ? 0 : 1);'
+composer install --working-dir=/opt/istqb_product_base/pdftoolkit --no-dev --no-interaction --classmap-authoritative
 EOF
 RUN <<EOF
 set -ex
