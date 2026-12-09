@@ -17,7 +17,7 @@ from multiprocessing import Pool
 from pathlib import Path
 import subprocess
 from subprocess import CalledProcessError
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union, TYPE_CHECKING
 import os
 import re
@@ -59,6 +59,9 @@ ISTQB_CFG = ROOT_DIRECTORY / 'istqb.cfg'
 ISTQB_MK4 = ROOT_DIRECTORY / 'istqb.mk4'
 PDFTOOLKIT_DIRECTORY = ROOT_DIRECTORY / 'pdftoolkit'
 PDFTOOLKIT_DRIVER = PDFTOOLKIT_DIRECTORY / 'pdf-to-html.php'
+PANDOC_DIRECTORY = ROOT_DIRECTORY / 'pandoc'
+PANDOC_HTML_READER = PANDOC_DIRECTORY / 'istqb-html.lua'
+PANDOC_EPUB_CSS = PANDOC_DIRECTORY / 'epub.css'
 
 PANDOC_INPUT_FORMAT = 'commonmark'
 PANDOC_EXTENSIONS = ['bracketed_spans', 'fancy_lists', 'pipe_tables', 'raw_attribute']
@@ -126,11 +129,6 @@ MARKDOWN_HEADING_REGEXP = re.compile(r'^(?P<hashes>#{1,6})\s+(?P<title>.*?)(?P<a
 MARKDOWN_LIST_ITEM_REGEXP = re.compile(r'^(?P<indent>\s*)(?:[-*+]|\d+[.)])\s+(?P<text>.+?)\s*$')
 
 TEXLOGFILTER_FORBIDDEN_LINES = re.compile(r'imakeidx|fancyhdr|newunicodechar|hyperref|lipsum|LaTeX Font Warning|\(Font\)|\\@parboxrestore')
-
-TEX4HT_DISABLED_MESSAGE = (
-    'Compiling TeX files to %s is disabled until the template migrates from TeX4ht to a PDFToolkit-based solution '
-    'that derives %s from tagged PDF, see also <https://github.com/istqborg/istqb_product_base/issues/152>'
-)
 
 TEX_COMMENT_REGEXP = re.compile(r'(?<!\\)(?P<backslashes>(?:\\\\)*)%.*$', re.MULTILINE)
 DOCUMENT_METADATA_REGEXP = re.compile(r'\\DocumentMetadata(?![a-zA-Z@])')
@@ -1422,32 +1420,75 @@ def _compile_tex_file_to_html(input_path: Path, output_directory: Path) -> Union
     return output_path
 
 
-def _compile_tex_file_to_epub(input_path: Path, output_directory: Path) -> Optional[Path]:
+def _get_epub_metadata(input_path: Path, project_name: str, html: str) -> Dict[str, Any]:
+    """
+    Produce the metadata of an EPUB document that pandoc doesn't take from the HTML document it is derived from.
+
+    Pandoc takes the title and the language from the HTML document. The accessibility metadata follow EPUB
+    Accessibility 1.1, see <https://www.w3.org/TR/epub-a11y-11/#sec-discovery>.
+    """
+    metadata_yaml = _get_metadata_yaml(input_path, 'determine the creator of the EPUB document; will use "ISTQB®"') or {}
+    has_images = '<img ' in html
+    has_math = '<math' in html
+    features = ['structuralNavigation', 'tableOfContents', 'readingOrder', 'displayTransformability']
+    summary = [
+        'This publication was derived from a tagged PDF document.',
+        'It can be navigated by its headings and its table of contents, and its text can be resized and restyled.',
+    ]
+    if has_images:
+        features.append('alternativeText')
+        summary.append('Figures have alternative texts.')
+    if has_math:
+        features.append('MathML')
+        summary.append('Formulas are in MathML.')
+    return {
+        'identifier': f'urn:istqb:{project_name}',
+        'creator': str(metadata_yaml.get('organization', 'ISTQB®')),
+        'accessModes': ['textual', 'visual'] if has_images else ['textual'],
+        'accessModeSufficient': ['textual'],
+        'accessibilityFeatures': features,
+        'accessibilityHazards': ['none'],
+        'accessibilitySummary': ' '.join(summary),
+    }
+
+
+def _compile_tex_file_to_epub(input_path: Path, output_directory: Path) -> Union[int, Optional[Path]]:
     if not _should_compile_tex_file_to_epub(input_path):
         return
-
-    output_directory = output_directory.resolve()
-    build_directory = output_directory / 'build' / input_path.stem
-
-    def prune_output_directory(parent_directory: str, filenames: List[str]) -> List[str]:
-        parent_directory = Path(parent_directory).resolve()
-        if parent_directory == output_directory.parent:
-            return [output_directory.name]
-        return []
-
-    shutil.copytree(input_path.parent, build_directory, ignore=prune_output_directory)
-
-    with _change_directory(build_directory):
-        _run_command(
-            'tex4ebook', '-s', '-c', f'{ISTQB_CFG}', '-e', f'{ISTQB_MK4}', '-d', f'{output_directory}', input_path.name,
-            timeout=600,
-        )
-
-    shutil.rmtree(build_directory)
-
+    returncode = _run_latexmk(input_path)
+    if returncode is not None:
+        return returncode
     project_name = _get_project_name(input_path)
+    pdf_path = input_path.with_suffix('.pdf')
     output_path = output_directory / f'{project_name}.epub'
-    (output_directory / input_path.with_suffix('.epub').name).rename(output_path)
+    with TemporaryDirectory() as build_directory_name:
+        build_directory = Path(build_directory_name)
+        html_path = build_directory / input_path.with_suffix('.html').name
+        css_path = build_directory / 'latex.css'
+        returncode = _derive_html_from_pdf(pdf_path, html_path, css_path)
+        if returncode is not None:
+            return returncode
+        metadata_path = build_directory / 'metadata.yml'
+        with metadata_path.open('wt') as f:
+            metadata = _get_epub_metadata(input_path, project_name, html_path.read_text())
+            yaml.safe_dump(metadata, f, allow_unicode=True)
+        cover_path = build_directory / 'cover.png'
+        _run_command('pdftocairo', '-png', '-singlefile', '-f', '1', '-l', '1', '-scale-to', '1600', f'{pdf_path}',
+                     f'{cover_path.with_suffix("")}')
+        # The custom reader keeps MathML and the structure of the HTML document, see the file `pandoc/istqb-html.lua`.
+        result = subprocess.run([
+            'pandoc', f'--from={PANDOC_HTML_READER}', '--to=epub3', '--split-level=1', '--toc-depth=3',
+            '--epub-title-page=false', f'--epub-cover-image={cover_path}', f'--css={PANDOC_EPUB_CSS}', f'--css={css_path}',
+            f'--metadata-file={metadata_path}', f'--output={output_path}', f'{html_path}',
+        ], capture_output=True, text=True, timeout=600)
+        if result.returncode != 0:
+            LOGGER.error(
+                'Converting file "%s" to EPUB returned non-zero exit status %d and the following output:\n\n%s\n',
+                html_path, result.returncode, result.stderr,
+            )
+            return result.returncode
+        for line in result.stderr.splitlines():
+            LOGGER.warning('Pandoc reported for file "%s": %s', input_path, line)
     return output_path
 
 
@@ -1802,18 +1843,12 @@ def compile_tex_files_to_pdf(args: Namespace) -> None:
     _compile_tex_files_to_pdf(args.previous_continuous, input_paths, args.full_compile)
 
 
-def _exit_because_tex4ht_is_disabled(output_format: str) -> None:
-    _warning(TEX4HT_DISABLED_MESSAGE, output_format, output_format)
-    sys.exit(0)
-
-
 def compile_tex_files_to_html(args: Namespace) -> None:
     input_paths = sorted(map(Path, args.filenames)) if args.filenames else None
     _compile_tex_files_to_html(Path(args.outputdir), input_paths, args.full_compile)
 
 
 def compile_tex_files_to_epub(args: Namespace) -> None:
-    _exit_because_tex4ht_is_disabled('EPUB')
     input_paths = sorted(map(Path, args.filenames)) if args.filenames else None
     _compile_tex_files_to_epub(Path(args.outputdir), input_paths, args.full_compile)
 
@@ -1919,7 +1954,7 @@ def main():
 
     parser_compile_tex_to_epub = subparsers.add_parser(
         'compile-tex-to-epub',
-        help='Compile all TeX files in this repository to EPUB (currently disabled)',
+        help='Compile all TeX files in this repository to EPUB',
     )
     parser_compile_tex_to_epub.add_argument(
         '--full-compile',

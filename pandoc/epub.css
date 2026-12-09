@@ -1,0 +1,39 @@
+/* Styles for EPUB documents that are derived from tagged PDF, see the file `istqb-html.lua`. */
+
+/* Lists keep the labels from the PDF, so reading systems should add no markers of their own. */
+div.istqb-list > ul,
+div.istqb-list > ol {
+  list-style: none;
+}
+span[data-pdf-se-type="Lbl"] {
+  margin-right: 0.25em;
+}
+
+figure {
+  margin: 1em 0;
+  text-align: center;
+}
+figure img {
+  max-width: 100%;
+  height: auto;
+}
+
+table {
+  border-collapse: collapse;
+}
+th,
+td {
+  border: 1px solid #888;
+  padding: 0.25em 0.5em;
+  vertical-align: top;
+}
+
+pre {
+  white-space: pre-wrap;
+}
+
+/* Display math */
+div.display {
+  margin: 1em 0;
+  text-align: center;
+}
