@@ -200,6 +200,9 @@
                 \vspace
                   { 4.0 \istqbbeforetitleunit }
               }
+            % Typeset the question in a vertical box, which keeps it on one page. If the question is too tall for that,
+            % unpack the box, so that the question can break across pages. Don't typeset the question again instead:
+            % with tagging, the discarded box would leave behind structure elements and link destinations.
             \vbox_set:NV
               \l_tmpa_box
               \l_istqb_question_tl
@@ -208,8 +211,8 @@
               >
               { 0.5 \paperheight }
               {
-                \tl_use:N
-                  \l_istqb_question_tl
+                \vbox_unpack:N
+                  \l_tmpa_box
               }
               {
                 \box_use:N
