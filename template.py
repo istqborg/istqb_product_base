@@ -22,6 +22,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union, TYPE_
 import os
 import re
 import shutil
+import signal
 import sys
 
 from git import Repo, InvalidGitRepositoryError
@@ -58,6 +59,8 @@ LATEXMKRC = ROOT_DIRECTORY / 'latexmkrc'
 # LuaLaTeX with tagging takes several minutes to compile a long document, especially when a CI runner with few cores
 # compiles several documents in parallel.
 LATEXMK_TIMEOUT = 1800
+# The exit status of a compilation that took longer than its timeout, as with the command `timeout` of GNU coreutils.
+TIMEOUT_EXIT_STATUS = 124
 PDFTOOLKIT_DIRECTORY = ROOT_DIRECTORY / 'pdftoolkit'
 PDFTOOLKIT_DRIVER = PDFTOOLKIT_DIRECTORY / 'pdf-to-html.php'
 PANDOC_DIRECTORY = ROOT_DIRECTORY / 'pandoc'
@@ -538,7 +541,23 @@ def _fixup_languages() -> None:
 
 
 def _run_command(*args: str, text=False, timeout=60) -> Union[str, bytes]:
-    result = subprocess.check_output(args, text=False, stderr=subprocess.STDOUT, timeout=timeout)
+    # With a timeout, the command runs in a session of its own, so that the timeout also stops the processes that the
+    # command started, e.g. LuaLaTeX started by latexmk. Without a timeout, e.g. in the continuous mode of latexmk, the
+    # command stays in our session, so that Ctrl+C stops it.
+    with subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=timeout is not None,
+    ) as process:
+        try:
+            result, _ = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if hasattr(os, 'killpg'):
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+            result, _ = process.communicate()
+            raise subprocess.TimeoutExpired(args, timeout, output=result)
+    if process.returncode != 0:
+        raise CalledProcessError(process.returncode, args, output=result)
     if text:
         result = result.decode(errors='ignore')
     return result
@@ -1357,9 +1376,17 @@ def _run_latexmk(input_path: Path, previous_continuous: bool = False, html_mode:
     else:
         try:
             _run_command('latexmk', *latexmk_arguments, timeout=LATEXMK_TIMEOUT)
-        except CalledProcessError as e:
-            message_parts = ['Compiling the file "%s" returned non-zero exit status %d and the following output:\n\n%s']
-            message_arguments = [input_path, e.returncode, e.output.decode(errors='ignore')]
+        except (CalledProcessError, subprocess.TimeoutExpired) as e:
+            # A timeout fails the compilation of this file only, so that the other files are still compiled.
+            output = (e.output or b'').decode(errors='ignore')
+            if isinstance(e, subprocess.TimeoutExpired):
+                returncode = TIMEOUT_EXIT_STATUS
+                message_parts = ['Compiling the file "%s" took longer than %d seconds and was stopped after the following output:\n\n%s']
+                message_arguments = [input_path, LATEXMK_TIMEOUT, output]
+            else:
+                returncode = e.returncode
+                message_parts = ['Compiling the file "%s" returned non-zero exit status %d and the following output:\n\n%s']
+                message_arguments = [input_path, returncode, output]
             try:
                 extra_info = '\n'.join(
                     line
@@ -1373,7 +1400,7 @@ def _run_latexmk(input_path: Path, previous_continuous: bool = False, html_mode:
                 pass
             message = '\n\n'.join(message_parts)
             LOGGER.error(f'{message}\n', *message_arguments)
-            return e.returncode
+            return returncode
     return None
 
 
