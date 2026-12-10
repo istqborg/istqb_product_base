@@ -1376,9 +1376,13 @@ def _run_latexmk(input_path: Path, previous_continuous: bool = False, html_mode:
     if previous_continuous:
         _run_command('latexmk', '-pvc', *latexmk_arguments, timeout=None)
     else:
+        # Keep the messages of latexmk, such as the reasons for each run of LuaLaTeX, next to the log files of LuaLaTeX,
+        # see also the file `latexmkrc`.
+        latexmk_log_path = Path(f'{input_path.stem}.latexmk.log')
         try:
-            _run_command('latexmk', *latexmk_arguments, timeout=LATEXMK_TIMEOUT)
+            latexmk_log_path.write_bytes(_run_command('latexmk', *latexmk_arguments, timeout=LATEXMK_TIMEOUT))
         except (CalledProcessError, subprocess.TimeoutExpired) as e:
+            latexmk_log_path.write_bytes(e.output or b'')
             # A timeout fails the compilation of this file only, so that the other files are still compiled.
             output = (e.output or b'').decode(errors='ignore')
             if isinstance(e, subprocess.TimeoutExpired):
