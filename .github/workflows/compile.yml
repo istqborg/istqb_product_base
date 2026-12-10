@@ -104,11 +104,17 @@ jobs:
             *.blg
             *.ilg
       - name: Select the PDF documents
+        id: select
         # Skip the PDF files that `istqb-template` converted from XLSX and EPS files: they are inputs of the documents,
-        # e.g. the pages of `\istqbstructuretables`, rather than tagged PDF documents that we upload and publish.
+        # e.g. the pages of `\istqbstructuretables`, rather than tagged PDF documents that we upload and publish. Outside
+        # the branch main, documents that have not changed in the branch are not compiled, so there may be none.
         run: |
           mkdir -p pdf-documents
           for file in *.pdf; do
+            # Without PDF files, the pattern stays unexpanded.
+            if [ ! -e "$file" ]; then
+              continue
+            fi
             case "$file" in
               *-eps-converted-to.pdf) continue ;;
             esac
@@ -117,12 +123,20 @@ jobs:
             fi
             cp "$file" pdf-documents/
           done
+          set -- pdf-documents/*.pdf
+          if [ -e "$1" ]; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: Upload PDF documents
+        if: steps.select.outputs.found == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: PDF
           path: 'pdf-documents/*.pdf'
       - name: Check PDF/UA-2 compliance of the PDF documents
+        if: steps.select.outputs.found == 'true'
         # This job runs in a container without Docker, so we use the Docker image of veraPDF as a step action, which runs
         # in a sibling container with the workspace mounted as its working directory. The step action doesn't use a shell
         # to run its arguments, so we override the entrypoint with a shell, which expands the glob.
