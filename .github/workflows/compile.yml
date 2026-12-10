@@ -101,6 +101,20 @@ jobs:
         with:
           name: PDF
           path: '*.pdf'
+      - name: Select the PDF documents
+        # Skip the PDF files that `istqb-template` converted from XLSX and EPS files: they are inputs of the documents,
+        # e.g. the pages of `\istqbstructuretables`, rather than tagged PDF documents.
+        run: |
+          mkdir -p pdf-documents
+          for file in *.pdf; do
+            case "$file" in
+              *-eps-converted-to.pdf) continue ;;
+            esac
+            if [ -e "${file%.pdf}.xlsx" ]; then
+              continue
+            fi
+            cp "$file" pdf-documents/
+          done
       - name: Check PDF/UA-2 compliance of the PDF documents
         # This job runs in a container without Docker, so we use the Docker image of veraPDF as a step action, which runs
         # in a sibling container with the workspace mounted as its working directory. The step action doesn't use a shell
@@ -108,7 +122,7 @@ jobs:
         uses: docker://verapdf/cli:latest
         with:
           entrypoint: /bin/sh
-          args: -c "/opt/verapdf/verapdf --flavour ua2 --format text --verbose *.pdf"
+          args: -c "/opt/verapdf/verapdf --flavour ua2 --format text --verbose pdf-documents/*.pdf"
   produce-html:
     name: Produce HTML documents
     needs:
