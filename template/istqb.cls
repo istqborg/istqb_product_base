@@ -368,6 +368,16 @@
 \ExplSyntaxOff
 \PassOptionsToPackage{style=iso-authoryear}{biblatex}
 \RequirePackage{biblatex}
+%% Give web addresses without a scheme, such as `www.example.org`, the scheme `https://`. Otherwise, links to them would
+%% be relative links to files rather than links to web pages, in PDF as well as in HTML and EPUB.
+\DeclareSourcemap{%
+  \maps[datatype=bibtex]{%
+    \map{%
+      \step[fieldsource=url, notmatch=\regexp{\A[a-zA-Z][a-zA-Z0-9+.-]*:}, final]%
+      \step[fieldsource=url, match=\regexp{\A}, replace={https://}]%
+    }%
+  }%
+}
 \urlstyle{same}
 \setlength\bibitemsep{0.5\baselineskip}
 
