@@ -540,13 +540,14 @@ def _run_command(*args: str, text=False, timeout=60) -> Union[str, bytes]:
     ) as process:
         try:
             result, _ = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as e:
             if hasattr(os, 'killpg'):
                 os.killpg(process.pid, signal.SIGKILL)
             else:
                 process.kill()
-            result, _ = process.communicate()
-            raise subprocess.TimeoutExpired(args, timeout, output=result)
+            # Keep the output of the command until it was stopped.
+            e.output, _ = process.communicate()
+            raise
     if process.returncode != 0:
         raise CalledProcessError(process.returncode, args, output=result)
     if text:
