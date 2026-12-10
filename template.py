@@ -61,6 +61,8 @@ LATEXMKRC = ROOT_DIRECTORY / 'latexmkrc'
 LATEXMK_TIMEOUT = 1800
 # The exit status of a compilation that took longer than its timeout, as with the command `timeout` of GNU coreutils.
 TIMEOUT_EXIT_STATUS = 124
+# Deriving HTML from a PDF file and converting it with pandoc take seconds even for documents with hundreds of pages.
+HTML_TIMEOUT = 600
 PDFTOOLKIT_DIRECTORY = ROOT_DIRECTORY / 'pdftoolkit'
 PDFTOOLKIT_DRIVER = PDFTOOLKIT_DIRECTORY / 'pdf-to-html.php'
 PANDOC_DIRECTORY = ROOT_DIRECTORY / 'pandoc'
@@ -1428,7 +1430,11 @@ def _derive_html_from_pdf(pdf_path: Path, html_path: Path, css_path: Optional[Pa
     arguments = ['php', f'{PDFTOOLKIT_DRIVER}', f'{pdf_path}', f'{html_path}']
     if css_path is not None:
         arguments.append(f'{css_path}')
-    result = subprocess.run(arguments, capture_output=True, text=True, timeout=600)
+    try:
+        result = subprocess.run(arguments, capture_output=True, text=True, timeout=HTML_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        LOGGER.error('Deriving HTML from file "%s" took longer than %d seconds and was stopped.\n', pdf_path, HTML_TIMEOUT)
+        return TIMEOUT_EXIT_STATUS
     if result.returncode not in (0, 2):
         LOGGER.error(
             'Deriving HTML from file "%s" returned non-zero exit status %d and the following output:\n\n%s\n',
@@ -1455,10 +1461,14 @@ def _convert_derived_html(input_path: Path, html_path: Path, output_path: Path, 
     `pandoc/istqb.css` reproduces the design of the PDF documents. Return a non-zero exit status on failure and `None`
     otherwise.
     """
-    result = subprocess.run([
-        'pandoc', f'--from={PANDOC_HTML_READER}', f'--css={PANDOC_CSS}', *arguments, f'--output={output_path}',
-        f'{html_path}',
-    ], capture_output=True, text=True, timeout=600)
+    try:
+        result = subprocess.run([
+            'pandoc', f'--from={PANDOC_HTML_READER}', f'--css={PANDOC_CSS}', *arguments, f'--output={output_path}',
+            f'{html_path}',
+        ], capture_output=True, text=True, timeout=HTML_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        LOGGER.error('Converting file "%s" with pandoc took longer than %d seconds and was stopped.\n', html_path, HTML_TIMEOUT)
+        return TIMEOUT_EXIT_STATUS
     if result.returncode != 0:
         LOGGER.error(
             'Converting file "%s" with pandoc returned non-zero exit status %d and the following output:\n\n%s\n',
