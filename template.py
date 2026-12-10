@@ -1304,9 +1304,14 @@ def _compile_tex_file_to_pdf(input_path: Path, previous_continuous: bool) -> Uni
     if previous_continuous:
         _run_command('latexmk', '-pvc', '-r', f'{LATEXMKRC}', f'{input_path}', timeout=None)
     else:
+        # Keep the messages of latexmk, such as the reasons for each run of LuaLaTeX, next to the log files of LuaLaTeX,
+        # see also the file `latexmkrc`.
+        latexmk_log_path = Path(f'{input_path.stem}.latexmk.log')
         try:
-            _run_command('latexmk', '-r', f'{LATEXMKRC}', f'{input_path}', timeout=LATEXMK_TIMEOUT)
+            latexmk_log_path.write_bytes(
+                _run_command('latexmk', '-r', f'{LATEXMKRC}', f'{input_path}', timeout=LATEXMK_TIMEOUT))
         except (CalledProcessError, subprocess.TimeoutExpired) as e:
+            latexmk_log_path.write_bytes(e.output or b'')
             # A timeout fails the compilation of this file only, so that the other files are still compiled.
             output = (e.output or b'').decode(errors='ignore')
             if isinstance(e, subprocess.TimeoutExpired):

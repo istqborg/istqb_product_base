@@ -97,7 +97,12 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: PDF compilation logs
-          path: '*.log'
+          # The log files of LuaLaTeX, of each of its runs, and of latexmk, see the file `latexmkrc`, as well as the log
+          # files of biber and makeindex.
+          path: |
+            *.log
+            *.blg
+            *.ilg
       - name: Upload PDF documents
         uses: actions/upload-artifact@v7
         with:
