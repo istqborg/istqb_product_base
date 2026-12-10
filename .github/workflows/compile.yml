@@ -91,7 +91,9 @@ jobs:
         id: compile
         run: istqb-template compile-tex-to-pdf
       - name: Upload compilation logs
-        if: steps.compile.outcome == 'failure'
+        # Upload the logs even if the compilation failed or the job was cancelled. Without a status function such as
+        # `always()`, the condition would include `success()`, so the step would not run after a failed compilation.
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: PDF compilation logs
