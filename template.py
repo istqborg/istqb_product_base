@@ -55,6 +55,9 @@ except InvalidGitRepositoryError:
     CURRENT_REPOSITORY = None
 
 LATEXMKRC = ROOT_DIRECTORY / 'latexmkrc'
+# LuaLaTeX with tagging takes several minutes to compile a long document, especially when a CI runner with few cores
+# compiles several documents in parallel.
+LATEXMK_TIMEOUT = 1800
 ISTQB_CFG = ROOT_DIRECTORY / 'istqb.cfg'
 ISTQB_MK4 = ROOT_DIRECTORY / 'istqb.mk4'
 
@@ -1339,7 +1342,7 @@ def _compile_tex_file_to_pdf(input_path: Path, previous_continuous: bool) -> Uni
         _run_command('latexmk', '-pvc', *latexmk_arguments, timeout=None)
     else:
         try:
-            _run_command('latexmk', *latexmk_arguments, timeout=600)
+            _run_command('latexmk', *latexmk_arguments, timeout=LATEXMK_TIMEOUT)
         except CalledProcessError as e:
             message_parts = ['Compiling the file "%s" returned non-zero exit status %d and the following output:\n\n%s']
             message_arguments = [input_path, e.returncode, e.output.decode(errors='ignore')]
@@ -1619,6 +1622,16 @@ def _should_compile_tex_file(input_path: Path) -> bool:
     return bool(referenced_paths & changed_paths)
 
 
+def _update_font_database() -> None:
+    """
+    Generate or update the font names database of LuaLaTeX before documents are compiled in parallel.
+
+    Otherwise, if the database is missing, e.g. in a fresh CI job, each LuaLaTeX process would generate it at the same
+    time, which takes minutes.
+    """
+    _run_command('luaotfload-tool', '--update', timeout=600)
+
+
 def _compile_tex_files(
     compile_fn: 'CompilationFunction',
     *args,
@@ -1654,6 +1667,8 @@ def _compile_tex_files(
             _validate_files(file_types=['all'], silent=True)
             if compile_fn in (_compile_tex_file_to_docx, _compile_tex_file_to_md):
                 _convert_yaml_questions_to_md(force_overwrite=True)
+            else:
+                _update_font_database()
             _fixup_line_endings()
             _convert_eps_files_to_pdf()
             _convert_xlsx_files_to_pdf()

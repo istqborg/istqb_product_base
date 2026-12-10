@@ -16,6 +16,8 @@ set -ex
 retry -t 30 -d 60 tlmgr update --self --all
 retry -t 30 -d 60 tlmgr install $(sort -u /opt/istqb_product_base/DEPENDS.txt)
 tlmgr path add
+# Generate the font names database of LuaLaTeX, so that CI jobs don't have to
+luaotfload-tool --update
 EOF
 RUN <<EOF
 set -ex
