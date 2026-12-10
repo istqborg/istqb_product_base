@@ -21,10 +21,13 @@ declare(strict_types=1);
 
 require __DIR__ . '/vendor/autoload.php';
 
+use PDF\Html\DerivationLimits;
 use PDF\Html\DerivationPolicy;
 use PDF\Html\HtmlDeriver;
 use PDF\Html\Model\ImageContent;
 use PDF\Html\PdfToHtml;
+use PDF\Html\Reading\ReadingLimits;
+use PDF\Html\Reading\ReadPdfSource;
 use PDF\Html\Rendering\GraphicsRasterizer;
 use PDF\Html\Rendering\RasterContentRenderer;
 use PDF\Html\Rendering\RenderingDocument;
@@ -51,6 +54,47 @@ const EXPECTED_DIAGNOSTICS = [
 
 /** The resolution of rendered figures: 300 dpi, the usual resolution of print. */
 const RESOLUTION_DPI = 300;
+
+/**
+ * PDFToolkit's default limits guard against untrusted input, and they are too low for long documents: the example
+ * document, with 39 pages, uses 64 % of the default budget of source nodes, so a syllabus of about 60 pages fails with
+ * "The cumulative source nodes budget was exceeded." Our PDF documents come from our own build, so we multiply the
+ * limits that grow with the length of a document by LIMIT_FACTOR, which leaves room for about 1,200 pages. Limits
+ * that don't grow with the length, such as the nesting depth and the size of a single stream, keep their defaults.
+ */
+const LIMIT_FACTOR = 20;
+
+/** Return the limits of the PDF reader, of reading the tagged PDF, and of deriving HTML for our documents. */
+function limits(): array
+{
+    $reader = new ReaderLimits();
+    $reading = new ReadingLimits();
+    $derivation = new DerivationLimits();
+    return [
+        new ReaderLimits(
+            maxFileBytes: LIMIT_FACTOR * $reader->maxFileBytes,
+            maxContainerEntries: LIMIT_FACTOR * $reader->maxContainerEntries,
+            maxObjects: LIMIT_FACTOR * $reader->maxObjects,
+            maxCrossReferenceEntries: LIMIT_FACTOR * $reader->maxCrossReferenceEntries,
+            maxTotalDecodedBytes: LIMIT_FACTOR * $reader->maxTotalDecodedBytes,
+            maxParsedValues: LIMIT_FACTOR * $reader->maxParsedValues,
+            maxRetainedBytes: LIMIT_FACTOR * $reader->maxRetainedBytes,
+        ),
+        new ReadingLimits(
+            maximumNodes: LIMIT_FACTOR * $reading->maximumNodes,
+            maximumInstructions: LIMIT_FACTOR * $reading->maximumInstructions,
+            maximumContentBytes: LIMIT_FACTOR * $reading->maximumContentBytes,
+            maximumTextBytes: LIMIT_FACTOR * $reading->maximumTextBytes,
+            maximumMappings: LIMIT_FACTOR * $reading->maximumMappings,
+            maximumAssetsBytes: LIMIT_FACTOR * $reading->maximumAssetsBytes,
+        ),
+        new DerivationLimits(
+            maximumNodes: LIMIT_FACTOR * $derivation->maximumNodes,
+            maximumOutputBytes: LIMIT_FACTOR * $derivation->maximumOutputBytes,
+            maximumAssetBytes: LIMIT_FACTOR * $derivation->maximumAssetBytes,
+        ),
+    ];
+}
 
 /** Renders figures with Poppler's `pdftocairo`, which is part of poppler-utils. */
 final class PopplerRasterizer implements GraphicsRasterizer
@@ -114,7 +158,8 @@ function main(array $arguments): int
     $cssOutput = $arguments[3] ?? null;
     $start = microtime(true);
 
-    $maximumBytes = (new ReaderLimits())->maxFileBytes;
+    [$readerLimits, $readingLimits, $derivationLimits] = limits();
+    $maximumBytes = $readerLimits->maxFileBytes;
     $bytes = is_file($input) ? file_get_contents($input, false, null, 0, $maximumBytes + 1) : false;
     if ($bytes === false) {
         throw new RuntimeException("Can't read the PDF document $input.");
@@ -123,20 +168,23 @@ function main(array $arguments): int
         throw new RuntimeException("The PDF document $input exceeds PDFToolkit's limit of $maximumBytes bytes.");
     }
 
+    $policy = new DerivationPolicy(
+        // Render each figure as a whole from its structure `BBox`. In the default semantic profile, images with a soft
+        // mask (e.g. PNG files with an alpha channel) are rendered as a whole page, see
+        // <https://github.com/PDFToolkit/pdf-to-html/issues/4>.
+        preferVisualFigures: true,
+        // The PDF documents are produced by our own build, so we keep the stylesheets that latex-lab attaches to them:
+        // CSS for lists and for the alignment of MathML.
+        allowEmbeddedStylesheets: true,
+        mergeCatalogHtmlSupplements: true,
+    );
     $converter = new PdfToHtml(
         // Decode JPEG, JPEG 2000, and JBIG2 images in PHP; no native codecs are required.
-        reader: new DocumentReader(imageDecoder: new PhpDecoder()),
+        reader: new DocumentReader(limits: $readerLimits, imageDecoder: new PhpDecoder()),
+        source: new ReadPdfSource(limits: $readingLimits, policy: $policy, derivationLimits: $derivationLimits),
         deriver: new HtmlDeriver(
-            policy: new DerivationPolicy(
-                // Render each figure as a whole from its structure `BBox`. In the default semantic profile, images
-                // with a soft mask (e.g. PNG files with an alpha channel) are rendered as a whole page, see
-                // <https://github.com/PDFToolkit/pdf-to-html/issues/4>.
-                preferVisualFigures: true,
-                // The PDF documents are produced by our own build, so we keep the stylesheets that latex-lab
-                // attaches to them: CSS for lists and for the alignment of MathML.
-                allowEmbeddedStylesheets: true,
-                mergeCatalogHtmlSupplements: true,
-            ),
+            policy: $policy,
+            limits: $derivationLimits,
             renderer: new RasterContentRenderer(new PopplerRasterizer()),
         ),
     );
