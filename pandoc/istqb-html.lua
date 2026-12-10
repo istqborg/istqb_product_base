@@ -20,6 +20,8 @@ A pandoc reader for HTML that PDFToolkit derived from the tagged PDF documents o
     several pieces with the same identifier. Duplicate identifiers are dropped.
 12. Paragraphs that are targets of links, such as the paragraph with the image of a figure, keep their identifiers
     as empty spans at their start, because pandoc drops the attributes of paragraphs.
+13. Links to web addresses without a scheme, such as `www.example.org` from the field `url` of a BibTeX entry, get
+    the scheme `https://`. Otherwise, they would be relative links to missing files.
 
 See also <https://github.com/istqborg/istqb_product_base/issues/152>.
 ]]
@@ -197,6 +199,12 @@ function Reader(input, opts)
     end,
     -- Drop page numbers after the entries in the table of contents and in the lists of tables and figures.
     Link = function(link)
+      -- The HTML is derived from a single PDF document, so a link that is neither a fragment nor has a scheme can't
+      -- refer to a file of the document: it is a web address without a scheme.
+      local target = link.target
+      if target ~= '' and not target:match('^#') and not target:match('^%a[%w+.-]*:') then
+        link.target = (target:match('^//') and 'https:' or 'https://') .. target
+      end
       if se_type(link) == 'Reference' then
         local content = pandoc.Inlines {}
         for index, inline in ipairs(link.content) do
@@ -210,6 +218,7 @@ function Reader(input, opts)
           end
         end
       end
+      return link
     end,
     Inlines = separate_labels,
     Table = function(tbl)
