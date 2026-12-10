@@ -96,14 +96,9 @@ jobs:
         with:
           name: PDF compilation logs
           path: '*.log'
-      - name: Upload PDF documents
-        uses: actions/upload-artifact@v7
-        with:
-          name: PDF
-          path: '*.pdf'
       - name: Select the PDF documents
         # Skip the PDF files that `istqb-template` converted from XLSX and EPS files: they are inputs of the documents,
-        # e.g. the pages of `\istqbstructuretables`, rather than tagged PDF documents.
+        # e.g. the pages of `\istqbstructuretables`, rather than tagged PDF documents that we upload and publish.
         run: |
           mkdir -p pdf-documents
           for file in *.pdf; do
@@ -115,6 +110,11 @@ jobs:
             fi
             cp "$file" pdf-documents/
           done
+      - name: Upload PDF documents
+        uses: actions/upload-artifact@v7
+        with:
+          name: PDF
+          path: 'pdf-documents/*.pdf'
       - name: Check PDF/UA-2 compliance of the PDF documents
         # This job runs in a container without Docker, so we use the Docker image of veraPDF as a step action, which runs
         # in a sibling container with the workspace mounted as its working directory. The step action doesn't use a shell
