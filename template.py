@@ -1378,7 +1378,7 @@ def _run_latexmk(input_path: Path, previous_continuous: bool = False, html_mode:
     else:
         # Keep the messages of latexmk, such as the reasons for each run of LuaLaTeX, next to the log files of LuaLaTeX,
         # see also the file `latexmkrc`.
-        latexmk_log_path = Path(f'{input_path.stem}.latexmk.log')
+        latexmk_log_path = Path(f'{_get_job_name(input_path, html_mode)}.latexmk.log')
         try:
             latexmk_log_path.write_bytes(_run_command('latexmk', *latexmk_arguments, timeout=LATEXMK_TIMEOUT))
         except (CalledProcessError, subprocess.TimeoutExpired) as e:
