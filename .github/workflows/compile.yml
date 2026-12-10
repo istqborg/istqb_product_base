@@ -144,11 +144,13 @@ jobs:
         with:
           entrypoint: /bin/sh
           args: -c "/opt/verapdf/verapdf --flavour ua2 --format text --verbose pdf-documents/*.pdf"
-  produce-html:
-    name: Produce HTML documents
+  produce-html-pdf:
+    name: Produce PDF documents for HTML and EPUB
     needs:
       - validate
     runs-on: ubuntu-latest
+    outputs:
+      found: ${{ steps.select.outputs.found }}
     container:
       image: ghcr.io/istqborg/istqb_product_base:latest
     steps:
@@ -176,14 +178,88 @@ jobs:
           pip install -r requirements.txt --break-system-packages
           retry -t 30 -d 60 tlmgr update --self --all
           retry -t 30 -d 60 tlmgr install $(sort -u DEPENDS.txt)
+      - name: Compile LaTeX documents to PDF for HTML and EPUB
+        # Compile the tagged PDF files in HTML mode, from which the jobs produce-html and produce-ebooks derive HTML and
+        # EPUB, so that each PDF file is compiled once rather than in both jobs.
+        id: compile
+        run: istqb-template compile-tex-to-html-pdf
+      - name: Upload compilation logs
+        # Upload the logs even if the compilation failed or the job was cancelled. Without a status function such as
+        # `always()`, the condition would include `success()`, so the step would not run after a failed compilation.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PDF compilation logs for HTML and EPUB
+          # The log files of LuaLaTeX, of each of its runs, and of latexmk, see the file `latexmkrc`, as well as the log
+          # files of biber and makeindex.
+          path: |
+            *.log
+            *.blg
+            *.ilg
+      - name: Find the PDF files for HTML and EPUB
+        id: select
+        # Outside the branch main, documents that have not changed in the branch are not compiled, so there may be none.
+        run: |
+          set -- *-html.pdf
+          if [ -e "$1" ]; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload PDF files for HTML and EPUB
+        if: steps.select.outputs.found == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: PDF for HTML and EPUB
+          path: '*-html.pdf'
+          retention-days: 1
+  produce-html:
+    name: Produce HTML documents
+    needs:
+      - produce-html-pdf
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/istqborg/istqb_product_base:latest
+    steps:
+      - name: Checkout Git repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Set safe Git directory
+        # This should have been done by the previous step.
+        # See also: <https://github.com/actions/checkout/issues/915>.
+        run: |
+          git config --global --add safe.directory ${GITHUB_WORKSPACE}
+      - name: Clone repository istqb_product_base
+        # Only update the Docker image a) in PRs from the istqborg/istqb_product_base repo and b) in other repos that use
+        # a specific branch/ref from the istqborg/istqb_product_base repo. In all other scenarios, just use the Docker image
+        # ghcr.io/istqborg/istqb_product_base:latest directly and do not waste time trying to update it, since this is
+        # quicker and more robust, see also the discussion in <https://github.com/istqborg/istqb_product_base/issues/178>.
+        if: (github.repository == 'istqborg/istqb_product_base' && github.ref != 'refs/heads/main') || (inputs.base-version && inputs.base-version != 'main')
+        run: |
+          set -ex
+          rm -rf /opt/istqb_product_base
+          git clone https://github.com/istqborg/istqb_product_base.git /opt/istqb_product_base
+          cd /opt/istqb_product_base
+          git checkout ${{ inputs.base-version || github.sha }}
+          pip install -r requirements.txt --break-system-packages
+          # LaTeX runs in the job produce-html-pdf, so the packages of TeX Live don't need to be updated here.
           # The Docker image is only rebuilt on the branch main, so it may not contain PHP yet. Remove the following two
           # lines once it does, see also <https://github.com/istqborg/istqb_product_base/issues/152>.
           apt-get -qy update
           apt-get -qy install --no-install-recommends composer php-cli php-mbstring php-xml poppler-utils
           # Install the PHP packages of PDFToolkit into the fresh clone, like the Python and TeX Live packages above.
           composer install --working-dir=pdftoolkit --no-dev --no-interaction --classmap-authoritative
-      - name: Compile LaTeX documents to HTML
-        run: istqb-template compile-tex-to-html html/
+      - name: Download PDF files for HTML and EPUB
+        # Skip this and the next step if no PDF files for HTML and EPUB were compiled. We don't skip the whole job, since
+        # the job prerelease needs it.
+        if: needs.produce-html-pdf.outputs.found == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: PDF for HTML and EPUB
+      - name: Derive HTML documents from the PDF files
+        if: needs.produce-html-pdf.outputs.found == 'true'
+        run: istqb-template compile-tex-to-html --from-existing-pdf html/
       - name: Upload HTML documents
         uses: actions/upload-artifact@v7
         with:
@@ -192,7 +268,7 @@ jobs:
   produce-ebooks:
     name: Produce EPUB documents
     needs:
-      - validate
+      - produce-html-pdf
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/istqborg/istqb_product_base:latest
@@ -219,8 +295,7 @@ jobs:
           cd /opt/istqb_product_base
           git checkout ${{ inputs.base-version || github.sha }}
           pip install -r requirements.txt --break-system-packages
-          retry -t 30 -d 60 tlmgr update --self --all
-          retry -t 30 -d 60 tlmgr install $(sort -u DEPENDS.txt)
+          # LaTeX runs in the job produce-html-pdf, so the packages of TeX Live don't need to be updated here.
           # The Docker image is only rebuilt on the branch main, so it may not contain PHP yet. Remove the following two
           # lines once it does, see also <https://github.com/istqborg/istqb_product_base/issues/152>.
           apt-get -qy update
@@ -244,8 +319,16 @@ jobs:
           rm -rf /tmp/epubcheck.zip /tmp/epubcheck
           PUPPETEER_SKIP_DOWNLOAD=true npm install --global @daisy/ace-cli@1.4.6
           echo 'PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium' >> "$GITHUB_ENV"
-      - name: Compile LaTeX documents to EPUB
-        run: istqb-template compile-tex-to-epub epub/
+      - name: Download PDF files for HTML and EPUB
+        # Skip this and the next step if no PDF files for HTML and EPUB were compiled. We don't skip the whole job, since
+        # the job prerelease needs it.
+        if: needs.produce-html-pdf.outputs.found == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: PDF for HTML and EPUB
+      - name: Derive EPUB documents from the PDF files
+        if: needs.produce-html-pdf.outputs.found == 'true'
+        run: istqb-template compile-tex-to-epub --from-existing-pdf epub/
       - name: Upload EPUB documents
         uses: actions/upload-artifact@v7
         with:

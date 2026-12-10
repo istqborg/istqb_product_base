@@ -1485,13 +1485,48 @@ def _convert_derived_html(input_path: Path, html_path: Path, output_path: Path, 
     return None
 
 
-def _compile_tex_file_to_html(input_path: Path, output_directory: Path) -> Union[int, Optional[Path]]:
-    if not _should_compile_tex_file_to_html(input_path):
-        return
+def _get_html_mode_pdf_path(input_path: Path) -> Path:
+    return input_path.with_name(f'{_get_job_name(input_path, html_mode=True)}.pdf')
+
+
+def _prepare_html_mode_pdf(input_path: Path, from_existing_pdf: bool) -> Optional[int]:
+    """
+    Compile the tagged PDF file in HTML mode, from which HTML and EPUB are derived, or check that it exists.
+
+    With `from_existing_pdf`, the PDF file must have been compiled before, e.g. with the command `compile-tex-to-html-pdf`
+    in another CI job. Return a non-zero exit status on failure and `None` otherwise.
+    """
+    if not from_existing_pdf:
+        return _run_latexmk(input_path, html_mode=True)
+    pdf_path = _get_html_mode_pdf_path(input_path)
+    if not pdf_path.exists():
+        LOGGER.error('File "%s" does not exist; compile it with the command `compile-tex-to-html-pdf` first.\n', pdf_path)
+        return 1
+    return None
+
+
+def _compile_tex_file_to_html_pdf(input_path: Path) -> Union[int, Optional[Path]]:
+    """
+    Compile a TeX file to the tagged PDF file in HTML mode, if it should be compiled to HTML or EPUB.
+
+    Afterwards, the commands `compile-tex-to-html` and `compile-tex-to-epub` can derive HTML and EPUB from the PDF file
+    with the option `--from-existing-pdf`, without compiling it again.
+    """
+    if not (_should_compile_tex_file_to_html(input_path) or _should_compile_tex_file_to_epub(input_path)):
+        return None
     returncode = _run_latexmk(input_path, html_mode=True)
     if returncode is not None:
         return returncode
-    pdf_path = input_path.with_name(f'{_get_job_name(input_path, html_mode=True)}.pdf')
+    return _get_html_mode_pdf_path(input_path)
+
+
+def _compile_tex_file_to_html(input_path: Path, output_directory: Path, from_existing_pdf: bool = False) -> Union[int, Optional[Path]]:
+    if not _should_compile_tex_file_to_html(input_path):
+        return
+    returncode = _prepare_html_mode_pdf(input_path, from_existing_pdf)
+    if returncode is not None:
+        return returncode
+    pdf_path = _get_html_mode_pdf_path(input_path)
     project_name = _get_project_name(input_path)
     output_path = output_directory / project_name / input_path.with_suffix('.html').name
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1544,14 +1579,14 @@ def _get_epub_metadata(input_path: Path, project_name: str, html: str) -> Dict[s
     }
 
 
-def _compile_tex_file_to_epub(input_path: Path, output_directory: Path) -> Union[int, Optional[Path]]:
+def _compile_tex_file_to_epub(input_path: Path, output_directory: Path, from_existing_pdf: bool = False) -> Union[int, Optional[Path]]:
     if not _should_compile_tex_file_to_epub(input_path):
         return
-    returncode = _run_latexmk(input_path, html_mode=True)
+    returncode = _prepare_html_mode_pdf(input_path, from_existing_pdf)
     if returncode is not None:
         return returncode
     project_name = _get_project_name(input_path)
-    pdf_path = input_path.with_name(f'{_get_job_name(input_path, html_mode=True)}.pdf')
+    pdf_path = _get_html_mode_pdf_path(input_path)
     output_path = output_directory / f'{project_name}.epub'
     with TemporaryDirectory() as build_directory_name:
         build_directory = Path(build_directory_name)
@@ -1816,6 +1851,7 @@ def _compile_tex_files(
     *args,
     input_paths: Optional[Iterable[Path]] = None,
     full_compile: bool = False,
+    uses_latex: bool = True,
     **kwargs,
 ) -> None:
     if input_paths is None:
@@ -1846,11 +1882,13 @@ def _compile_tex_files(
             _validate_files(file_types=['all'], silent=True)
             if compile_fn in (_compile_tex_file_to_docx, _compile_tex_file_to_md):
                 _convert_yaml_questions_to_md(force_overwrite=True)
-            else:
+            elif uses_latex:
                 _update_font_database()
             _fixup_line_endings()
-            _convert_eps_files_to_pdf()
-            _convert_xlsx_files_to_pdf()
+            # The PDF files converted from EPS and XLSX files are only inputs of LaTeX.
+            if uses_latex:
+                _convert_eps_files_to_pdf()
+                _convert_xlsx_files_to_pdf()
 
             compile_parameters = zip(repeat(compile_fn), input_paths, repeat(args), repeat(kwargs))
             some_files_failed = False
@@ -1878,14 +1916,34 @@ def _compile_tex_files_to_pdf(previous_continuous: bool, input_paths: Optional[I
     _compile_tex_files(_compile_tex_file_to_pdf, previous_continuous, input_paths=input_paths, full_compile=full_compile)
 
 
-def _compile_tex_files_to_html(output_directory: Path, input_paths: Optional[Iterable[Path]], full_compile: bool) -> None:
-    output_directory.mkdir(parents=True, exist_ok=True)
-    _compile_tex_files(_compile_tex_file_to_html, output_directory, input_paths=input_paths, full_compile=full_compile)
+def _compile_tex_files_to_html_pdf(input_paths: Optional[Iterable[Path]], full_compile: bool) -> None:
+    _compile_tex_files(_compile_tex_file_to_html_pdf, input_paths=input_paths, full_compile=full_compile)
 
 
-def _compile_tex_files_to_epub(output_directory: Path, input_paths: Optional[Iterable[Path]], full_compile: bool) -> None:
+def _compile_tex_files_to_html(
+    output_directory: Path,
+    input_paths: Optional[Iterable[Path]],
+    full_compile: bool,
+    from_existing_pdf: bool = False,
+) -> None:
     output_directory.mkdir(parents=True, exist_ok=True)
-    _compile_tex_files(_compile_tex_file_to_epub, output_directory, input_paths=input_paths, full_compile=full_compile)
+    _compile_tex_files(
+        _compile_tex_file_to_html, output_directory, from_existing_pdf, input_paths=input_paths, full_compile=full_compile,
+        uses_latex=not from_existing_pdf,
+    )
+
+
+def _compile_tex_files_to_epub(
+    output_directory: Path,
+    input_paths: Optional[Iterable[Path]],
+    full_compile: bool,
+    from_existing_pdf: bool = False,
+) -> None:
+    output_directory.mkdir(parents=True, exist_ok=True)
+    _compile_tex_files(
+        _compile_tex_file_to_epub, output_directory, from_existing_pdf, input_paths=input_paths, full_compile=full_compile,
+        uses_latex=not from_existing_pdf,
+    )
 
 
 def _compile_tex_files_to_docx(output_directory: Path, input_paths: Optional[Iterable[Path]], full_compile: bool) -> None:
@@ -1939,14 +1997,19 @@ def compile_tex_files_to_pdf(args: Namespace) -> None:
     _compile_tex_files_to_pdf(args.previous_continuous, input_paths, args.full_compile)
 
 
+def compile_tex_files_to_html_pdf(args: Namespace) -> None:
+    input_paths = sorted(map(Path, args.filenames)) if args.filenames else None
+    _compile_tex_files_to_html_pdf(input_paths, args.full_compile)
+
+
 def compile_tex_files_to_html(args: Namespace) -> None:
     input_paths = sorted(map(Path, args.filenames)) if args.filenames else None
-    _compile_tex_files_to_html(Path(args.outputdir), input_paths, args.full_compile)
+    _compile_tex_files_to_html(Path(args.outputdir), input_paths, args.full_compile, args.from_existing_pdf)
 
 
 def compile_tex_files_to_epub(args: Namespace) -> None:
     input_paths = sorted(map(Path, args.filenames)) if args.filenames else None
-    _compile_tex_files_to_epub(Path(args.outputdir), input_paths, args.full_compile)
+    _compile_tex_files_to_epub(Path(args.outputdir), input_paths, args.full_compile, args.from_existing_pdf)
 
 
 def compile_tex_files_to_docx(args: Namespace) -> None:
@@ -2035,6 +2098,18 @@ def main():
     parser_compile_tex_to_pdf.add_argument('filenames', nargs='*')
     parser_compile_tex_to_pdf.set_defaults(func=compile_tex_files_to_pdf)
 
+    parser_compile_tex_to_html_pdf = subparsers.add_parser(
+        'compile-tex-to-html-pdf',
+        help='Compile all TeX files in this repository that should be compiled to HTML or EPUB to PDF in HTML mode',
+    )
+    parser_compile_tex_to_html_pdf.add_argument(
+        '--full-compile',
+        action='store_true',
+        help='Compile all TeX files, including files that have not changed in this branch',
+    )
+    parser_compile_tex_to_html_pdf.add_argument('filenames', nargs='*')
+    parser_compile_tex_to_html_pdf.set_defaults(func=compile_tex_files_to_html_pdf)
+
     parser_compile_tex_to_html = subparsers.add_parser(
         'compile-tex-to-html',
         help='Compile all TeX files in this repository to HTML',
@@ -2043,6 +2118,11 @@ def main():
         '--full-compile',
         action='store_true',
         help='Compile all TeX files, including files that have not changed in this branch',
+    )
+    parser_compile_tex_to_html.add_argument(
+        '--from-existing-pdf',
+        action='store_true',
+        help='Derive HTML from the PDF files that the command compile-tex-to-html-pdf produced rather than compile them',
     )
     parser_compile_tex_to_html.add_argument('outputdir')
     parser_compile_tex_to_html.add_argument('filenames', nargs='*')
@@ -2056,6 +2136,11 @@ def main():
         '--full-compile',
         action='store_true',
         help='Compile all TeX files, including files that have not changed in this branch',
+    )
+    parser_compile_tex_to_epub.add_argument(
+        '--from-existing-pdf',
+        action='store_true',
+        help='Derive EPUB from the PDF files that the command compile-tex-to-html-pdf produced rather than compile them',
     )
     parser_compile_tex_to_epub.add_argument('outputdir')
     parser_compile_tex_to_epub.add_argument('filenames', nargs='*')
