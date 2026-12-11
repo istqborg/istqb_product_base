@@ -707,7 +707,11 @@
     \par \vspace { 0.3in }
     \leaders \vrule width \textwidth \vskip 1pt
     \par \vfill \vfill
-    \includegraphics [ height = 1.2in, alt = \istqborgname ] { \g_istqb_logo_tl }
+    % The alternative texts of logos say whose logos they are, e.g. "Logo of International Software Testing Qualifications
+    % Board", where "Logo of" is given by the language definition.
+    \includegraphics
+      [ height = 1.2in, alt = { \istqblogoofname \c_space_tl \istqborgname } ]
+      { \g_istqb_logo_tl }
     \seq_if_empty:NTF
       \g_istqb_third_parties_seq
       { \par \vfill \vfill \vfill \vfill \vfill \vfill }
@@ -765,7 +769,7 @@
                           [
                             width = 2in,
                             height = 0.4in,
-                            alt = { \exp_not:n { ##1 } },
+                            alt = { \exp_not:N \istqblogoofname \c_space_tl \exp_not:n { ##1 } },
                           ]
                           { \l_tmpa_tl }
                       }

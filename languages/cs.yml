@@ -58,6 +58,7 @@ traceability-matrix:
 page: [Strana, z]
 provided-by: [Poskytl, Poskytli]
 istqb: International Software Testing Qualifications Board
+logo-of: Logo
 list-delimiters: [a, ',', a]
 business-outcomes: [Kód, Popis]
 contents: Obsah

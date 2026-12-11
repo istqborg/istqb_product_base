@@ -51,6 +51,7 @@ traceability-matrix:
 page: [Page, de]
 provided-by: [Fourni par, Fourni par]
 istqb: International Software Testing Qualifications Board
+logo-of: Logo de
 list-delimiters: [et, ',', et]
 business-outcomes: [Code, Description]
 contents: Table des matières

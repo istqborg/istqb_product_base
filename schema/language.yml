@@ -43,6 +43,7 @@ traceability-matrix:
 page: [str(), str()]
 provided-by: [str(), str()]
 istqb: str()
+logo-of: str()
 list-delimiters: [str(), str(), str()]
 business-outcomes: [str(), str()]
 contents: str()
