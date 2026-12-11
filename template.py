@@ -100,6 +100,12 @@ CROSS_REFERENCE_REGEXP = re.compile(
 BIBLIOGRAPHIC_REFERENCE_REGEXP = re.compile(r'(?<![a-zA-Z0-9])@([-a-zA-Z0-9#$%&+<>~/_:.?]+)')  # Bracketed and text citations
 BIBENTRY_REGEXP = re.compile(r'^\s*@[^{]+\{(.+?)\s*,\s*$', re.MULTILINE)
 IDENTIFIER_REGEXP = re.compile(r'#(?P<identifier>\S+)')
+MARKDOWN_IMAGE_REGEXP = re.compile(  # Inline images such as `![label](source "caption"){width=3cm alt="..."}`
+    r'!\[[^\]]*\]'
+    r'\(\s*(?P<source>[^\s)]*)(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)'
+    r'(?:\{(?P<attributes>[^}]*)\})?'
+)
+ALT_ATTRIBUTE_REGEXP = re.compile(r'(?<![-\w])alt\s*=\s*(?:"(?P<double>[^"]*)"|\'(?P<single>[^\']*)\'|(?P<bare>[^\s"\']+))')
 
 XLSX_REGEXP = re.compile(r'\.xlsx$', flags=re.IGNORECASE)
 EPS_REGEXP = re.compile(r'\.eps$', flags=re.IGNORECASE)
@@ -320,6 +326,20 @@ def _get_identifiers_from_markdown_file(md_input_path: Path) -> List[Tuple[FileL
                     character_number = attributes_character_number + identifier_character_number
                     result = (md_input_path, character_number), identifier
                     results.append(result)
+    return results
+
+
+@lru_cache(maxsize=None)
+def _get_images_without_alt_texts_from_markdown_file(md_input_path: Path) -> List[Tuple[FileLocation, str]]:
+    results = []
+    with md_input_path.open('rt') as f:
+        text = f.read()
+    for image_match in MARKDOWN_IMAGE_REGEXP.finditer(text):
+        alt_match = ALT_ATTRIBUTE_REGEXP.search(image_match.group('attributes') or '')
+        alt_texts = [] if alt_match is None else [group for group in alt_match.group('double', 'single', 'bare') if group is not None]
+        if not alt_texts or not alt_texts[0].strip():
+            result = (md_input_path, image_match.start()), image_match.group('source')
+            results.append(result)
     return results
 
 
@@ -815,6 +835,8 @@ def _validate_files(file_types: Iterable[str], silent: bool = False) -> None:
             for path in _find_files(file_types=['tex']):
                 validate_tex_file(path)
         if file_type in ('markdown', 'all'):
+            # Collect the images without alternative texts in all files, so that we can report them all at once.
+            images_without_alt_texts: Dict[FileLocation, str] = dict()
             tex_input_paths = list(_find_files(file_types=['tex']))
             for tex_input_path in tex_input_paths:
                 md_input_paths = list(_find_files(file_types=['markdown'], tex_input_paths=[tex_input_path]))
@@ -828,7 +850,26 @@ def _validate_files(file_types: Iterable[str], silent: bool = False) -> None:
                     continue
                 for md_input_path in md_input_paths:
                     validate_markdown_file(md_input_path, tex_input_path)
+                    for location, source in _get_images_without_alt_texts_from_markdown_file(md_input_path):
+                        images_without_alt_texts[location] = source
             _validate_variables_for_many_tex_files(tex_input_paths)
+            # Images without alternative texts are only allowed in the example document, which shows how figures without
+            # the attribute `alt` look, so that they can't hide behind the captions or file names that are used instead.
+            if images_without_alt_texts:
+                if len(images_without_alt_texts) == 1:
+                    message_lines = ['The following image has no alternative text:']
+                else:
+                    message_lines = [f'The following {len(images_without_alt_texts)} images have no alternative text:']
+                for location, source in sorted(images_without_alt_texts.items()):
+                    md_input_path, _ = location
+                    line_number = _get_line_number_from_file_location(location)
+                    message_lines.append(f'- Image "{source}" on line {line_number} of file "{md_input_path}"')
+                message_lines.append(
+                    'Please add an alternative text to each image as {alt="..."}. Alternative texts are required for '
+                    "accessibility: readers who can't see the images, such as users of screen readers, receive the "
+                    'alternative texts instead.'
+                )
+                raise ValueError('\n'.join(message_lines))
 
 
 def _convert_eps_files_to_pdf() -> None:

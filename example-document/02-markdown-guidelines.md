@@ -362,18 +362,18 @@ Notice that the text in the square brackets isn't an alternative text. It is a l
 You can add a caption to the figure as follows:
 
 ``` md
-![another-label](istqb-logo-default "Here is a caption describing the image."){width=3cm}
+![another-label](istqb-logo-default "Here is a caption describing the image."){width=3cm alt="ISTQB® logo"}
 ```
 
 This will produce the following output:
 
-![another-label](istqb-logo-default "Here is a caption describing the image."){width=3cm}
+![another-label](istqb-logo-default "Here is a caption describing the image."){width=3cm alt="ISTQB® logo"}
 
-If a figure has a caption but no attribute `alt`, the caption is used as the alternative text. Therefore, you only need to specify the attribute `alt` for a captioned figure if the caption doesn't describe what the figure shows, such as `![another-label](istqb-logo-default "Our logo."){width=3cm alt="ISTQB® logo"}`.
+Specify the attribute `alt` for every figure, even if it has a caption: the caption is shown to all readers, whereas the alternative text describes what the figure shows to readers who can't see it. The command `validate-files markdown` reports every figure without the attribute `alt` as an error, and so do the commands that compile documents. Only in this example document, a figure without the attribute `alt` gets its caption, or its file name if it has no caption, as the alternative text.
+
+If you display a figure with the LaTeX command `\includegraphics`, specify the alternative text with the key `alt` such as `\includegraphics[alt={ISTQB® logo}]{istqb-logo-default}`.
 
 You can reference a captioned figure from the text of the document by writing `<#figure:another-label>`. This will produce the following output: <#figure:another-label>.
-
-If you display a figure with the LaTeX command `\includegraphics` as shown in <#table:long>, specify the alternative text with the key `alt` such as `\includegraphics[alt={ISTQB® logo}]{istqb-logo-default}`.
 
 ## Simple tables
 
