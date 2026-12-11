@@ -1407,7 +1407,93 @@
 \cs_new_protected:Nn
   \istqb_table_clear_tagging_cell_data:
   { \UseTaggingSocket { tbl/init/celldata } }
-%%% Typeset a table that may break across pages, repeating the header row on every page.
+%%% Whether tables are typeset in a box, such as in a question of a sample exam or in a cell of another table, where
+%%% they can't break across pages anyway. The packages longtable and xltabular don't work there: in a box that is later
+%%% unpacked, the penalties of a longtable confuse the output routine, which loses the following text, and a longtable
+%%% in a cell of another table loops forever.
+\bool_new:N \l_istqb_table_in_box_bool
+%%% The package longtable redefines the command `\caption` in its tables, including in their cells, so that it only
+%%% works between rows. Therefore, we keep the command `\caption` of the document text and restore it in cells.
+\hook_gput_code:nnn
+  { begindocument / end }
+  { istqb }
+  {
+    \cs_gset_eq:NN
+      \__istqb_caption:w
+      \caption
+  }
+%%% Prepare for typesetting tables, figures, and captions in a cell of another table, such as in the explanations of
+%%% answers in sample exams. A figure would be tagged as an aside, which isn't allowed in a table cell, so we tag it as
+%%% a section, which may contain a caption, unlike a division.
+\cs_new_protected:Nn
+  \istqb_table_cell_setup:
+  {
+    \bool_set_true:N
+      \l_istqb_table_in_box_bool
+    \cs_set_eq:NN
+      \caption
+      \__istqb_caption:w
+    \AssignStructureRole
+      { float / figure }
+      { Sect }
+  }
+%%% End a paragraph cell like the commands `\LT@endpbox` from the package longtable and `\@endpbox` from the package
+%%% array, but add 2pt instead of `\@finalstrut\@arstrutbox` and record whether the cell is taller than a single line
+%%% of text, see `\istqb_table:nnnnn`.
+\cs_new_protected:Nn
+  \__istqb_table_end_paragraph_cell:
+  {
+    \unskip
+    \par
+    \kern 2pt
+    \color@endgroup
+    \egroup
+    \box_set_to_last:N
+      \l_tmpa_box
+    \dim_compare:nNnT
+      { \box_dp:N \l_tmpa_box } > { \normalbaselineskip }
+      {
+        \bool_gset_true:N
+          \g_istqb_table_multiline_row_bool
+      }
+    \box_use_drop:N
+      \l_tmpa_box
+  }
+%%% At the end of a row, add a strut to the last cell, unless the row contains several lines of text, see
+%%% `\istqb_table:nnnnn`.
+\cs_new_protected:Nn
+  \__istqb_table_prepare_row_strut:
+  {
+    \cs_gset_protected:Npn
+      \do@row@strut
+      {
+        \bool_if:NF
+          \g_istqb_table_multiline_row_bool
+          {
+            \hbox_set:Nn
+              \l_tmpb_box
+              { }
+            \box_set_ht:Nn
+              \l_tmpb_box
+              { \c_istqb_table_row_height_dim }
+            \box_set_dp:Nn
+              \l_tmpb_box
+              { \c_istqb_table_row_depth_dim }
+            \box_use_drop:N
+              \l_tmpb_box
+          }
+        \bool_gset_false:N
+          \g_istqb_table_multiline_row_bool
+        \cs_gset_eq:NN
+          \do@row@strut
+          \scan_stop:
+      }
+    \int_compare:nNnT
+      { \@multicnt } > { 0 }
+      { \do@row@strut }
+  }
+%%% Typeset a table that may break across pages, repeating the header row on every page. If the boolean
+%%% `\l_istqb_table_in_box_bool` is true, typeset a table that can't break across pages instead.
 %%%
 %%% #1: caption (may be empty), #2: label (may be empty), #3: column specification,
 %%% #4: cells of the header row, #5: rows of the table body, each followed by `\\` and a horizontal rule.
@@ -1431,37 +1517,30 @@
     \dim_set:Nn
       \extrarowheight
       { \c_istqb_table_first_line_height_dim / 3 * 2 - \box_ht:N \strutbox }
-    % 2. In cells with several lines of text, the last line was followed by 2pt instead of the depth of a strut. This
-    %    is a copy of the command `\LT@endpbox` from the package longtable, which ends paragraph cells and which we
-    %    modified to add 2pt instead of `\@finalstrut\@arstrutbox` and to record whether the cell is taller than a
-    %    single line of text.
+    % 2. In cells with several lines of text, the last line was followed by 2pt instead of the depth of a strut. We
+    %    modify the commands `\LT@endpbox` from the package longtable and `\@endpbox` from the package array, which
+    %    end paragraph cells.
     \cs_set_protected:Npn
       \LT@endpbox
       {
-        \unskip
-        \par
-        \kern 2pt
-        \color@endgroup
-        \egroup
-        \box_set_to_last:N
-          \l_tmpa_box
-        \dim_compare:nNnT
-          { \box_dp:N \l_tmpa_box } > { \normalbaselineskip }
-          {
-            \bool_gset_true:N
-              \g_istqb_table_multiline_row_bool
-          }
-        \box_use_drop:N
-          \l_tmpa_box
+        \__istqb_table_end_paragraph_cell:
         \the \LT@p@ftn
         \global \LT@p@ftn { }
+        \hfil
+      }
+    \cs_set_protected:Npn
+      \@endpbox
+      {
+        \__istqb_table_end_paragraph_cell:
         \hfil
       }
     % 3. In rows with a single line of text, the text was centered in \baselineskip and surrounded by 2pt, which
     %    places the baseline 10.6pt below the top of the row and 5.4pt above its bottom. At the end of each row, we
     %    add a strut that is just as tall and deep to the last cell, unless the row contains several lines of text.
     %    The package array adds the strut in the macro `\do@row@strut` after the last cell of a row has been typeset,
-    %    unless the last cell is a `\multicolumn`, which has already been typeset, so we add the strut directly.
+    %    unless the last cell is a `\multicolumn`, which has already been typeset, so we add the strut directly. We
+    %    modify the commands `\LT@t@bularcr` from the package longtable and `\@xarraycr` from the package array, which
+    %    end rows.
     \bool_gset_false:N
       \g_istqb_table_multiline_row_bool
     \cs_set_eq:NN
@@ -1470,34 +1549,17 @@
     \cs_set_protected:Npn
       \LT@t@bularcr
       {
-        \cs_gset_protected:Npn
-          \do@row@strut
-          {
-            \bool_if:NF
-              \g_istqb_table_multiline_row_bool
-              {
-                \hbox_set:Nn
-                  \l_tmpb_box
-                  { }
-                \box_set_ht:Nn
-                  \l_tmpb_box
-                  { \c_istqb_table_row_height_dim }
-                \box_set_dp:Nn
-                  \l_tmpb_box
-                  { \c_istqb_table_row_depth_dim }
-                \box_use_drop:N
-                  \l_tmpb_box
-              }
-            \bool_gset_false:N
-              \g_istqb_table_multiline_row_bool
-            \cs_gset_eq:NN
-              \do@row@strut
-              \scan_stop:
-          }
-        \int_compare:nNnT
-          { \@multicnt } > { 0 }
-          { \do@row@strut }
+        \__istqb_table_prepare_row_strut:
         \__istqb_table_original_LT_t_bularcr:
+      }
+    \cs_set_eq:NN
+      \__istqb_table_original_xarraycr:
+      \@xarraycr
+    \cs_set_protected:Npn
+      \@xarraycr
+      {
+        \__istqb_table_prepare_row_strut:
+        \__istqb_table_original_xarraycr:
       }
     \tl_if_empty:nTF
       { #1 }
@@ -1515,68 +1577,145 @@
         \skip_set:Nn \LTpre { 1.5 \bigskipamount - 3.2pt }
         \skip_set:Nn \LTpost { 1.5 \bigskipamount }
       }
-    % Use the package xltabular if the table contains X columns and the package longtable otherwise.
-    \tl_if_in:nnTF
-      { #3 }
-      { X }
+    \bool_if:NTF
+      \l_istqb_table_in_box_bool
       {
-        \tl_set:Nn
-          \l_istqb_table_tl
-          { \begin { xltabular } { \linewidth } { #3 } }
-        \tl_set:Nn
-          \l_istqb_table_end_tl
-          { \end { xltabular } }
-      }
-      {
-        \tl_set:Nn
-          \l_istqb_table_tl
-          { \begin { longtable } { #3 } }
-        \tl_set:Nn
-          \l_istqb_table_end_tl
-          { \end { longtable } }
-      }
-    % Typeset the caption and the header row on the first page.
-    \tl_if_empty:nF
-      { #1 }
-      {
-        \tl_put_right:Nn
-          \l_istqb_table_tl
-          { \caption { #1 } }
-        \tl_if_empty:nF
-          { #2 }
+        % In a box, use the package tabularx if the table contains X columns and the package array otherwise. Like
+        % the package longtable, center the table and surround it with \LTpre and \LTpost. Unlike the package
+        % longtable, the packages array and tabularx don't know the header row, so we tag it as a header row ourselves.
+        \tag_if_active:T
           {
-            \tl_put_right:Nn
-              \l_istqb_table_tl
-              { \label { #2 } }
+            \tagpdfsetup
+              { table / header-rows = { 1 } }
           }
-        % Like tabularray in version 1.2.2 of this class, put 6pt rather than \baselineskip below the caption.
+        \tl_if_in:nnTF
+          { #3 }
+          { X }
+          {
+            \tl_set:Nn
+              \l_istqb_table_tl
+              { \begin { tabularx } { \linewidth } { #3 } }
+            \tl_set:Nn
+              \l_istqb_table_end_tl
+              { \end { tabularx } }
+          }
+          {
+            \tl_set:Nn
+              \l_istqb_table_tl
+              { \begin { tabular } { #3 } }
+            \tl_set:Nn
+              \l_istqb_table_end_tl
+              { \end { tabular } }
+          }
         \tl_put_right:Nn
           \l_istqb_table_tl
           {
-            \\ [ \dimexpr 6pt - \normalbaselineskip \relax ]
             \hline
             \rowcolor { istqbgraytableheader }
             #4 \\
             \hline
-            \endfirsthead
+            #5
           }
+        \tl_put_right:NV
+          \l_istqb_table_tl
+          \l_istqb_table_end_tl
+        \par
+        \skip_vertical:N
+          \LTpre
+        \centering
+        % Typeset the caption above the table, like a caption in a float of type `table`. Tag the caption and the table
+        % as a section, since a caption isn't allowed directly in a table cell.
+        \tl_if_empty:nF
+          { #1 }
+          {
+            \tag_struct_begin:n
+              { tag = Sect }
+            \cs_set:Npn
+              \@captype
+              { table }
+            \skip_zero:N
+              \abovecaptionskip
+            \caption { #1 }
+            \tl_if_empty:nF
+              { #2 }
+              { \label { #2 } }
+            \par
+            \skip_vertical:n
+              { 6pt }
+          }
+        \tl_use:N
+          \l_istqb_table_tl
+        \par
+        \tl_if_empty:nF
+          { #1 }
+          { \tag_struct_end: }
+        \skip_vertical:N
+          \LTpost
       }
-    % Typeset the header row on the following pages (and on the first page if there is no caption).
-    \tl_put_right:Nn
-      \l_istqb_table_tl
       {
-        \hline
-        \rowcolor { istqbgraytableheader }
-        #4 \\
-        \hline
-        \endhead
-        #5
+        % Use the package xltabular if the table contains X columns and the package longtable otherwise.
+        \tl_if_in:nnTF
+          { #3 }
+          { X }
+          {
+            \tl_set:Nn
+              \l_istqb_table_tl
+              { \begin { xltabular } { \linewidth } { #3 } }
+            \tl_set:Nn
+              \l_istqb_table_end_tl
+              { \end { xltabular } }
+          }
+          {
+            \tl_set:Nn
+              \l_istqb_table_tl
+              { \begin { longtable } { #3 } }
+            \tl_set:Nn
+              \l_istqb_table_end_tl
+              { \end { longtable } }
+          }
+        % Typeset the caption and the header row on the first page.
+        \tl_if_empty:nF
+          { #1 }
+          {
+            \tl_put_right:Nn
+              \l_istqb_table_tl
+              { \caption { #1 } }
+            \tl_if_empty:nF
+              { #2 }
+              {
+                \tl_put_right:Nn
+                  \l_istqb_table_tl
+                  { \label { #2 } }
+              }
+            % Like tabularray in version 1.2.2 of this class, put 6pt rather than \baselineskip below the caption.
+            \tl_put_right:Nn
+              \l_istqb_table_tl
+              {
+                \\ [ \dimexpr 6pt - \normalbaselineskip \relax ]
+                \hline
+                \rowcolor { istqbgraytableheader }
+                #4 \\
+                \hline
+                \endfirsthead
+              }
+          }
+        % Typeset the header row on the following pages (and on the first page if there is no caption).
+        \tl_put_right:Nn
+          \l_istqb_table_tl
+          {
+            \hline
+            \rowcolor { istqbgraytableheader }
+            #4 \\
+            \hline
+            \endhead
+            #5
+          }
+        \tl_put_right:NV
+          \l_istqb_table_tl
+          \l_istqb_table_end_tl
+        \tl_use:N
+          \l_istqb_table_tl
       }
-    \tl_put_right:NV
-      \l_istqb_table_tl
-      \l_istqb_table_end_tl
-    \tl_use:N
-      \l_istqb_table_tl
     \group_end:
     \istqb_table_clear_tagging_cell_data:
     % Like tabularray in version 1.2.2 of this class, don't add interline glue between the table and the next line.

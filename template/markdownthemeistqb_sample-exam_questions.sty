@@ -44,6 +44,9 @@
           \l_istqb_question_tl
           {
             \group_begin:
+            % Typeset tables that can't break across pages, since we typeset the question in a vertical box.
+            \bool_set_true:N
+              \l_istqb_table_in_box_bool
             % Print question heading.
             \tl_set:NV
               \l_tmpa_tl
