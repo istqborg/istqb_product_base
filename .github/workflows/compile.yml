@@ -91,21 +91,66 @@ jobs:
         id: compile
         run: istqb-template compile-tex-to-pdf
       - name: Upload compilation logs
-        if: steps.compile.outcome == 'failure'
+        # Upload the logs even if the compilation failed or the job was cancelled. Without a status function such as
+        # `always()`, the condition would include `success()`, so the step would not run after a failed compilation.
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: PDF compilation logs
-          path: '*.log'
+          # The log files of LuaLaTeX, of each of its runs, and of latexmk, see the file `latexmkrc`, as well as the log
+          # files of biber and makeindex.
+          path: |
+            *.log
+            *.blg
+            *.ilg
+      - name: Select the PDF documents
+        id: select
+        # Skip the PDF files that `istqb-template` converted from XLSX and EPS files: they are inputs of the documents,
+        # e.g. the pages of `\istqbstructuretables`, rather than tagged PDF documents that we upload and publish. Outside
+        # the branch main, documents that have not changed in the branch are not compiled, so there may be none.
+        run: |
+          mkdir -p pdf-documents
+          for file in *.pdf; do
+            # Without PDF files, the pattern stays unexpanded.
+            if [ ! -e "$file" ]; then
+              continue
+            fi
+            case "$file" in
+              *-eps-converted-to.pdf) continue ;;
+            esac
+            if [ -e "${file%.pdf}.xlsx" ]; then
+              continue
+            fi
+            cp "$file" pdf-documents/
+          done
+          set -- pdf-documents/*.pdf
+          if [ -e "$1" ]; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: Upload PDF documents
+        if: steps.select.outputs.found == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: PDF
-          path: '*.pdf'
-  produce-html:
-    name: Produce HTML documents
+          path: 'pdf-documents/*.pdf'
+      - name: Check PDF/UA-2 compliance of the PDF documents
+        if: steps.select.outputs.found == 'true'
+        # This job runs in a container without Docker, so we use the Docker image of veraPDF as a step action, which runs
+        # in a sibling container with the workspace mounted as its working directory. The step action doesn't use a shell
+        # to run its arguments, so we override the entrypoint with a shell, which expands the glob.
+        uses: docker://verapdf/cli:latest
+        with:
+          entrypoint: /bin/sh
+          args: -c "/opt/verapdf/verapdf --flavour ua2 --format text --verbose pdf-documents/*.pdf"
+  produce-html-pdf:
+    name: Produce PDF documents for HTML and EPUB
     needs:
       - validate
     runs-on: ubuntu-latest
+    outputs:
+      found: ${{ steps.select.outputs.found }}
     container:
       image: ghcr.io/istqborg/istqb_product_base:latest
     steps:
@@ -133,8 +178,88 @@ jobs:
           pip install -r requirements.txt --break-system-packages
           retry -t 30 -d 60 tlmgr update --self --all
           retry -t 30 -d 60 tlmgr install $(sort -u DEPENDS.txt)
-      - name: Compile LaTeX documents to HTML
-        run: istqb-template compile-tex-to-html html/
+      - name: Compile LaTeX documents to PDF for HTML and EPUB
+        # Compile the tagged PDF files in HTML mode, from which the jobs produce-html and produce-ebooks derive HTML and
+        # EPUB, so that each PDF file is compiled once rather than in both jobs.
+        id: compile
+        run: istqb-template compile-tex-to-html-pdf
+      - name: Upload compilation logs
+        # Upload the logs even if the compilation failed or the job was cancelled. Without a status function such as
+        # `always()`, the condition would include `success()`, so the step would not run after a failed compilation.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PDF compilation logs for HTML and EPUB
+          # The log files of LuaLaTeX, of each of its runs, and of latexmk, see the file `latexmkrc`, as well as the log
+          # files of biber and makeindex.
+          path: |
+            *.log
+            *.blg
+            *.ilg
+      - name: Find the PDF files for HTML and EPUB
+        id: select
+        # Outside the branch main, documents that have not changed in the branch are not compiled, so there may be none.
+        run: |
+          set -- *-html.pdf
+          if [ -e "$1" ]; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload PDF files for HTML and EPUB
+        if: steps.select.outputs.found == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: PDF for HTML and EPUB
+          path: '*-html.pdf'
+          retention-days: 1
+  produce-html:
+    name: Produce HTML documents
+    needs:
+      - produce-html-pdf
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/istqborg/istqb_product_base:latest
+    steps:
+      - name: Checkout Git repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Set safe Git directory
+        # This should have been done by the previous step.
+        # See also: <https://github.com/actions/checkout/issues/915>.
+        run: |
+          git config --global --add safe.directory ${GITHUB_WORKSPACE}
+      - name: Clone repository istqb_product_base
+        # Only update the Docker image a) in PRs from the istqborg/istqb_product_base repo and b) in other repos that use
+        # a specific branch/ref from the istqborg/istqb_product_base repo. In all other scenarios, just use the Docker image
+        # ghcr.io/istqborg/istqb_product_base:latest directly and do not waste time trying to update it, since this is
+        # quicker and more robust, see also the discussion in <https://github.com/istqborg/istqb_product_base/issues/178>.
+        if: (github.repository == 'istqborg/istqb_product_base' && github.ref != 'refs/heads/main') || (inputs.base-version && inputs.base-version != 'main')
+        run: |
+          set -ex
+          rm -rf /opt/istqb_product_base
+          git clone https://github.com/istqborg/istqb_product_base.git /opt/istqb_product_base
+          cd /opt/istqb_product_base
+          git checkout ${{ inputs.base-version || github.sha }}
+          pip install -r requirements.txt --break-system-packages
+          # LaTeX runs in the job produce-html-pdf, so the packages of TeX Live don't need to be updated here.
+          # The Docker image is only rebuilt on the branch main, so it may not contain PHP yet. Remove the following two
+          # lines once it does, see also <https://github.com/istqborg/istqb_product_base/issues/152>.
+          apt-get -qy update
+          apt-get -qy install --no-install-recommends composer php-cli php-mbstring php-xml poppler-utils
+          # Install the PHP packages of PDFToolkit into the fresh clone, like the Python and TeX Live packages above.
+          composer install --working-dir=pdftoolkit --no-dev --no-interaction --classmap-authoritative
+      - name: Download PDF files for HTML and EPUB
+        # Skip this and the next step if no PDF files for HTML and EPUB were compiled. We don't skip the whole job, since
+        # the job prerelease needs it.
+        if: needs.produce-html-pdf.outputs.found == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: PDF for HTML and EPUB
+      - name: Derive HTML documents from the PDF files
+        if: needs.produce-html-pdf.outputs.found == 'true'
+        run: istqb-template compile-tex-to-html --from-existing-pdf html/
       - name: Upload HTML documents
         uses: actions/upload-artifact@v7
         with:
@@ -143,7 +268,7 @@ jobs:
   produce-ebooks:
     name: Produce EPUB documents
     needs:
-      - validate
+      - produce-html-pdf
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/istqborg/istqb_product_base:latest
@@ -170,15 +295,95 @@ jobs:
           cd /opt/istqb_product_base
           git checkout ${{ inputs.base-version || github.sha }}
           pip install -r requirements.txt --break-system-packages
-          retry -t 30 -d 60 tlmgr update --self --all
-          retry -t 30 -d 60 tlmgr install $(sort -u DEPENDS.txt)
-      - name: Compile LaTeX documents to EPUB
-        run: istqb-template compile-tex-to-epub epub/
+          # LaTeX runs in the job produce-html-pdf, so the packages of TeX Live don't need to be updated here.
+          # The Docker image is only rebuilt on the branch main, so it may not contain PHP yet. Remove the following two
+          # lines once it does, see also <https://github.com/istqborg/istqb_product_base/issues/152>.
+          apt-get -qy update
+          apt-get -qy install --no-install-recommends composer php-cli php-mbstring php-xml poppler-utils
+          # Install the PHP packages of PDFToolkit into the fresh clone, like the Python and TeX Live packages above.
+          composer install --working-dir=pdftoolkit --no-dev --no-interaction --classmap-authoritative
+      - name: Install EPUBCheck and DAISY Ace
+        # The Docker image is only rebuilt on the branch main, so it may not contain EPUBCheck and DAISY Ace yet. This step
+        # runs the same commands as the file `Dockerfile`. Remove it once the Docker image contains them, see also
+        # <https://github.com/istqborg/istqb_product_base/issues/152>.
+        if: (github.repository == 'istqborg/istqb_product_base' && github.ref != 'refs/heads/main') || (inputs.base-version && inputs.base-version != 'main')
+        run: |
+          set -ex
+          apt-get -qy update
+          apt-get -qy install --no-install-recommends chromium default-jre-headless nodejs npm unzip wget
+          wget --inet4-only -O /tmp/epubcheck.zip https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip
+          echo '33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  /tmp/epubcheck.zip' | sha256sum -c
+          unzip -q /tmp/epubcheck.zip -d /tmp/epubcheck
+          rm -rf /opt/epubcheck
+          mv /tmp/epubcheck/epubcheck-5.4.0 /opt/epubcheck
+          rm -rf /tmp/epubcheck.zip /tmp/epubcheck
+          PUPPETEER_SKIP_DOWNLOAD=true npm install --global @daisy/ace-cli@1.4.6
+          echo 'PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium' >> "$GITHUB_ENV"
+      - name: Download PDF files for HTML and EPUB
+        # Skip this and the next step if no PDF files for HTML and EPUB were compiled. We don't skip the whole job, since
+        # the job prerelease needs it.
+        if: needs.produce-html-pdf.outputs.found == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: PDF for HTML and EPUB
+      - name: Derive EPUB documents from the PDF files
+        if: needs.produce-html-pdf.outputs.found == 'true'
+        run: istqb-template compile-tex-to-epub --from-existing-pdf epub/
       - name: Upload EPUB documents
         uses: actions/upload-artifact@v7
         with:
           name: EPUB
           path: epub/
+      - name: Check EPUB documents with EPUBCheck
+        run: |
+          set -ex
+          for epub in epub/*.epub; do
+            if [ ! -e "$epub" ]; then  # No EPUB documents were produced.
+              break
+            fi
+            java -jar /opt/epubcheck/epubcheck.jar --failonwarnings "$epub"
+          done
+      - name: Check EPUB documents with DAISY Ace
+        id: ace
+        # DAISY Ace fails on critical and serious violations and lists all violations. We use its command-line interface
+        # with a headless browser, which doesn't need a display, unlike its default interface with Electron.
+        run: |
+          set -ex
+          for epub in epub/*.epub; do
+            if [ ! -e "$epub" ]; then  # No EPUB documents were produced.
+              break
+            fi
+            # The package @daisy/ace-cli installs its command as `ace-cli` rather than `ace`.
+            ace-cli --silent --force --subdir --outdir ace "$epub"
+          done
+          python3 - ace/*/report.json <<'EOF'
+          import json
+          import os
+          import sys
+
+          failed = False
+          for path in sys.argv[1:]:
+              if not os.path.exists(path):  # No reports were produced.
+                  continue
+              with open(path, encoding='utf-8') as f:
+                  report = json.load(f)
+              for document in report.get('assertions', []):
+                  for assertion in document.get('assertions', []):
+                      if assertion['earl:result']['earl:outcome'] == 'fail':
+                          impact = assertion['earl:test']['earl:impact']
+                          title = assertion['earl:test']['dct:title']
+                          print(f"{path}: {impact} violation {title} in {document['earl:testSubject']['url']}")
+                          failed = failed or impact in ('critical', 'serious')
+          sys.exit(1 if failed else 0)
+          EOF
+      - name: Upload the reports of DAISY Ace
+        # Only upload the reports if DAISY Ace found critical or serious violations.
+        if: failure() && steps.ace.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: EPUB accessibility reports
+          path: ace/
+          if-no-files-found: ignore
   produce-docx:
     name: Produce DOCX documents
     needs:

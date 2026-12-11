@@ -56,12 +56,12 @@ To typeset ISTQB documents on your computer, take the following steps:
    ```
    ```
    usage: template.py [-h]
-                   {find-files,fixup-languages,fixup-line-endings,validate-files,convert-eps-to-pdf,convert-xlsx-to-pdf,convert-md-questions-to-yaml,convert-yaml-questions-to-md,compile-tex-to-pdf,compile-tex-to-html,compile-tex-to-epub,compile-tex-to-docx,compile-tex-to-md} ...
+                   {find-files,fixup-languages,fixup-line-endings,validate-files,convert-eps-to-pdf,convert-xlsx-to-pdf,convert-md-questions-to-yaml,convert-yaml-questions-to-md,compile-tex-to-pdf,compile-tex-to-html-pdf,compile-tex-to-html,compile-tex-to-epub,compile-tex-to-docx,compile-tex-to-md} ...
 
    Process ISTQB documents written with the LaTeX+Markdown template
 
    positional arguments:
-     {find-files,fixup-languages,fixup-line-endings,validate-files,convert-eps-to-pdf,convert-xlsx-to-pdf,convert-md-questions-to-yaml,convert-yaml-questions-to-md,compile-tex-to-pdf,compile-tex-to-html,compile-tex-to-epub,compile-tex-to-docx,compile-tex-to-markdown}
+     {find-files,fixup-languages,fixup-line-endings,validate-files,convert-eps-to-pdf,convert-xlsx-to-pdf,convert-md-questions-to-yaml,convert-yaml-questions-to-md,compile-tex-to-pdf,compile-tex-to-html-pdf,compile-tex-to-html,compile-tex-to-epub,compile-tex-to-docx,compile-tex-to-markdown}
        find-files          Produce a newline-separated list of different types of files in this repository
        fixup-languages     Determine and add `babel-language` to language definitions if missing
        fixup-line-endings  Convert all text files to Unix-style line endings
@@ -74,6 +74,8 @@ To typeset ISTQB documents on your computer, take the following steps:
        convert-yaml-questions-to-md
                            Convert all YAML files with questions definitions to MD
        compile-tex-to-pdf  Compile all TeX files in this repository to PDF
+       compile-tex-to-html-pdf
+                           Compile all TeX files in this repository that should be compiled to HTML or EPUB to PDF in HTML mode
        compile-tex-to-html
                            Compile all TeX files in this repository to HTML
        compile-tex-to-epub

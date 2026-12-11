@@ -1,8 +1,8 @@
 \NeedsTeXFormat{LaTeX2e}
 \ProvidesExplPackage
   {markdownthemeistqb_sample-exam_questions}%
-  {2025-03-24}%
-  {2.1.1}%
+  {2026-12-09}%
+  {2.2.0}%
   {LaTeX theme for the Markdown Package that typesets ISTQB Sample Exam Questions documents}
 
 % Import common code
@@ -29,7 +29,6 @@
   }
 
 % Questions
-\RequirePackage { paralist }
 \tl_new:N
   \l_istqb_question_tl
 \cs_new_protected:Nn
@@ -45,15 +44,9 @@
           \l_istqb_question_tl
           {
             \group_begin:
-            % Do not add top margin directly above question headings, since they don't play well with vertical boxes and
-            % are are incorrectly preserved even if the heading begins a new page.
-            %
-            % See also <https://github.com/istqborg/istqb_product_base/issues/188>.
-            \titlespacing
-              \subsection
-              { 0pt }
-              { 0pt }
-              { *2.3 }
+            % Typeset tables that can't break across pages, since we typeset the question in a vertical box.
+            \bool_set_true:N
+              \l_istqb_table_in_box_bool
             % Print question heading.
             \tl_set:NV
               \l_tmpa_tl
@@ -95,9 +88,19 @@
             \tl_put_right:Nn
               \l_tmpa_tl
               { ) }
-            \exp_args:NNV
-              \subsection *
-              \l_tmpa_tl
+            % Do not add top margin directly above question headings, since they don't play well with vertical boxes and
+            % are are incorrectly preserved even if the heading begins a new page. Like the package parskip did with the
+            % package titlesec in version 1.2.2 of the class istqb, also subtract the \parskip above the heading. If
+            % parskip starts to do this itself, use `before-vspace = 0pt` instead, see the comment about the vertical
+            % space around headings in the class istqb and <https://github.com/FrankMittelbach/fmitex-parskip/issues/6>.
+            %
+            % See also <https://github.com/istqborg/istqb_product_base/issues/188>.
+            \use:e
+              {
+                \exp_not:N \subsection *
+                  [ before-vspace = - \exp_not:N \parskip ]
+                  { \exp_not:V \l_tmpa_tl }
+              }
             \exp_args:NVV
               \markboth
               \l_tmpa_tl
@@ -108,13 +111,12 @@
               { subsection }
               \l_tmpa_tl
             % Print question text.
-            \setdefaultleftmargin
-              { 3.2em }
-              { 2.2em }
-              { 1.87em }
-              { 1.7em }
-              { 1em }
-              { 1em }
+            \dim_set:Nn \leftmargini { 3.2em }
+            \dim_set:Nn \leftmarginii { 2.2em }
+            \dim_set:Nn \leftmarginiii { 1.87em }
+            \dim_set:Nn \leftmarginiv { 1.7em }
+            \dim_set:Nn \leftmarginv { 1em }
+            \dim_set:Nn \leftmarginvi { 1em }
             \prop_item:Nn
               \g_istqb_question_text_prop
               { ##1 }
@@ -128,13 +130,9 @@
                   { ##1 }
                   \l_tmpa_clist
                 \medskip
-                \setdefaultleftmargin
+                \dim_set:Nn
+                  \leftmargini
                   { 1.5em }
-                  { }
-                  { }
-                  { }
-                  { }
-                  { }
                 \begin { enumerate }
                 \clist_map_inline:Nn
                   \l_tmpa_clist
@@ -198,13 +196,16 @@
               {
                 % Add only a small space between the section heading and the heading of the first question.
                 \vspace
-                  { 1.5 \beforetitleunit }
+                  { 1.5 \istqbbeforetitleunit }
               }
               {
                 % Add regular spaces between a question and the heading of the next question.
                 \vspace
-                  { 4.0 \beforetitleunit }
+                  { 4.0 \istqbbeforetitleunit }
               }
+            % Typeset the question in a vertical box, which keeps it on one page. If the question is too tall for that,
+            % unpack the box, so that the question can break across pages. Don't typeset the question again instead:
+            % with tagging, the discarded box would leave behind structure elements and link destinations.
             \vbox_set:NV
               \l_tmpa_box
               \l_istqb_question_tl
@@ -213,8 +214,8 @@
               >
               { 0.5 \paperheight }
               {
-                \tl_use:N
-                  \l_istqb_question_tl
+                \vbox_unpack:N
+                  \l_tmpa_box
               }
               {
                 \box_use:N

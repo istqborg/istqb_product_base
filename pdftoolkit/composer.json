@@ -1,0 +1,15 @@
+{
+    "description": "PDFToolkit, which derives HTML from the tagged PDF documents of the ISTQB template (see pdf-to-html.php)",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.4",
+        "ext-dom": "*",
+        "ext-mbstring": "*",
+        "pdftoolkit/pdf-codecs": "0.1.1",
+        "pdftoolkit/pdf-to-html": "0.8.4"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

@@ -1,9 +1,16 @@
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{istqb}[2025/01/20 1.2.2 LaTeX class for ISTQB Documents]
+\ProvidesClass{istqb}[2026/12/09 2.0.0 LaTeX class for ISTQB Documents]
 
 % Fonts
 \LoadClass[10pt]{article}
-\usepackage{microtype}
+\usepackage{fontspec}
+\setsansfont[Ligatures=TeX, Scale=1.0]{TeX Gyre Heros}
+\renewcommand*\familydefault{\sfdefault}
+\usepackage{unicode-math}
+\setmathfont{TeX Gyre Termes Math}
+%% Like with the T1-encoded fonts in version 1.2.2 of this class, only expand the fonts and never shrink them, so that the
+%% lines break at the same places.
+\usepackage[shrink=0]{microtype}
 \DisableLigatures[-]{family=tt*}
 
 % Page layout
@@ -32,16 +39,16 @@
   \istqblandscapebegin
   {
     \group_begin:
-    \paperwidth = \pdfpageheight
-    \paperheight = \pdfpagewidth
+    \paperwidth = \pageheight
+    \paperheight = \pagewidth
     \edef \Gm@restore@org { \Gm@restore }
     \exp_args:NV
       \newgeometry
       \g_istqb_geometry_tl
     \fancyhfoffset [ L ] { 0pt }
     \fancyhfoffset [ R ] { 0pt }
-    \pdfpagewidth = \paperwidth
-    \pdfpageheight = \paperheight
+    \pagewidth = \paperwidth
+    \pageheight = \paperheight
   }
 \cs_new_protected:Npn
   \istqblandscapeend
@@ -58,14 +65,6 @@
 \RaggedRight  % Do not try to justify text by increasing horizontal spaces.
 \usepackage{parskip}  % Put half of line height between paragraphs.
 \sloppy  % Prevent overfull lines.
-
-%% Typefaces
-\RequirePackage[T1]{fontenc}
-\RequirePackage{tgheros}
-\renewcommand*\familydefault{\sfdefault}
-
-%% Microtypography
-\RequirePackage{microtype}
 
 %% Header and Footer
 \RequirePackage{fancyhdr}
@@ -86,57 +85,108 @@
 \tl_gset:Nn
   \g_istqb_organization_tl
   { ISTQB® }
+%%% Build the title of the document from the metadata: the organization and the schema on the first line, and the level,
+%%% the title with the code, and the type on the second line. The title is typeset in the header of the pages and it is
+%%% also the title of the PDF document, see below.
+%%%
+%%% #1: token list variable to set, #2: command applied to each part of the title (e.g. \mbox),
+%%% #3: separator between the two lines of the title
+\tl_new:N \l__istqb_title_tl
+\tl_new:N \l__istqb_title_line_tl
+\cs_new_protected:Nn
+  \__istqb_title_put_part:nn
+  {
+    \tl_if_empty:nF
+      { #2 }
+      {
+        \tl_if_empty:NF
+          \l__istqb_title_line_tl
+          {
+            \tl_put_right:Nn
+              \l__istqb_title_line_tl
+              { ~ }
+          }
+        \tl_put_right:Nn
+          \l__istqb_title_line_tl
+          { #1 { #2 } }
+      }
+  }
+\cs_generate_variant:Nn
+  \__istqb_title_put_part:nn
+  { nV, ne }
+\cs_new_protected:Nn
+  \__istqb_title_put_line:n
+  {
+    \tl_if_empty:NF
+      \l__istqb_title_line_tl
+      {
+        \tl_if_empty:NF
+          \l__istqb_title_tl
+          {
+            \tl_put_right:Nn
+              \l__istqb_title_tl
+              { #1 }
+          }
+        \tl_put_right:NV
+          \l__istqb_title_tl
+          \l__istqb_title_line_tl
+        \tl_clear:N
+          \l__istqb_title_line_tl
+      }
+  }
+\cs_new_protected:Nn
+  \istqb_title_set:Nnn
+  {
+    \tl_clear:N
+      \l__istqb_title_tl
+    \tl_clear:N
+      \l__istqb_title_line_tl
+    % Organization and schema
+    \__istqb_title_put_part:nV
+      { #2 }
+      \g_istqb_organization_tl
+    \__istqb_title_put_part:nV
+      { #2 }
+      \g_istqb_schema_tl
+    \__istqb_title_put_line:n
+      { #3 }
+    % Level, title (code), and type
+    \__istqb_title_put_part:nV
+      { #2 }
+      \g_istqb_level_tl
+    \tl_if_empty:NF
+      \g_istqb_title_tl
+      {
+        \__istqb_title_put_part:nV
+          { #2 }
+          \g_istqb_title_tl
+        \tl_if_empty:NF
+          \g_istqb_code_tl
+          {
+            \__istqb_title_put_part:ne
+              { #2 }
+              { ( \exp_not:V \g_istqb_code_tl ) }
+          }
+      }
+    \__istqb_title_put_part:nV
+      { #2 }
+      \g_istqb_type_tl
+    \__istqb_title_put_line:n
+      { #3 }
+    \tl_set_eq:NN
+      #1
+      \l__istqb_title_tl
+  }
+\tl_new:N \l_istqb_header_title_tl
 \lhead{%
   \fontsize{9}{10.8}\selectfont
   \kern 0.1in
-  % Organization and schema
-  \tl_if_empty:NF
-    \g_istqb_organization_tl
-    {
-      \mbox { \g_istqb_organization_tl }
-      \tl_if_empty:NF
-        \g_istqb_schema_tl
-        { ~ }
-    }
-  \tl_if_empty:NF
-    \g_istqb_schema_tl
-    { \mbox { \g_istqb_schema_tl } }
-  \bool_if:nF
-    {
-      \tl_if_empty_p:N
-        \g_istqb_organization_tl &&
-      \tl_if_empty_p:N
-        \g_istqb_schema_tl
-    }
+  \istqb_title_set:Nnn
+    \l_istqb_header_title_tl
+    { \mbox }
     { \\ \leavevmode \kern 0.1in }
-  % Level
-  \tl_if_empty:NF
-    \g_istqb_level_tl
-    { \mbox { \g_istqb_level_tl } }
-  % Title (code)
-  \tl_if_empty:NF
-    \g_istqb_title_tl
-    {
-      \tl_if_empty:NF
-        \g_istqb_level_tl
-        { ~ }
-      \mbox { \g_istqb_title_tl }
-      \tl_if_empty:NF
-        \g_istqb_code_tl
-        { ~\mbox { ( \g_istqb_code_tl ) } }
-    }
-  % Type
-  \tl_if_empty:NF
-    \g_istqb_type_tl
-    {
-      \bool_if:nF
-        {
-          \tl_if_empty_p:N \g_istqb_level_tl &&
-          \tl_if_empty_p:N \g_istqb_title_tl
-        }
-        { ~ }
-      \mbox { \g_istqb_type_tl }
-    }
+  \tl_use:N
+    \l_istqb_header_title_tl
 }
 \rhead{%
   \includegraphics[height=\headheight]{\g_istqb_logo_tl}%
@@ -183,10 +233,7 @@
     after skip=1.75\topskip,
   }
 }
-\@ifundefined
-  {HCode}%
-  {\RequirePackage{lastpage}}%
-  {\def\lastpage@lastpage{??}}
+\RequirePackage{lastpage}  % Before the last page is known, `\lastpage@lastpage` expands to `??`, see below.
 \ExplSyntaxOn
 \tl_new:N \g_istqb_version_tl
 \tl_new:N \g_istqb_date_tl
@@ -285,6 +332,11 @@
 % Table of Contents
 \setcounter{tocdepth}{3}  % Show level 1 up to level 3 of headings.
 \setcounter{section}{-1}  % Start sections from 0.
+%% In the table of contents and in the lists of tables and figures, section numbers, titles, and page numbers are only
+%% separated by boxes and leaders, which produce no space characters in tagged PDF. Assistive technology and text
+%% extraction would then read e.g. "0.1Dictionary of basic terms6". A space character of zero width separates them.
+\AddToHook{contentsline/number/after}{\pdffakespace}
+\AddToHook{contentsline/page/before}{\pdffakespace}
 \newcommand\istqbtableofcontents{%
   \clearpage
   \phantomsection
@@ -294,10 +346,38 @@
 
 % Bibliography
 \RequirePackage{csquotes}
-% Since the 2026-11-09 release, BibLaTeX uses `regexpatch`, which is a superset of but conflicts with `xpatch` loaded by later packages.
-\RequirePackage{regexpatch} \disable@package@load{xpatch}{}
+%% With LuaTeX, the package csquotes adds an extra space after opening quotation marks to the text of tagged PDFs.
+%% Disable the production of space characters for the marker glue, as suggested by @u-fischer in
+%% <https://github.com/latex3/tagging-project/issues/1041#issuecomment-3536771210>.
+\ExplSyntaxOn
+\FirstAidNeededT
+  { csquotes }
+  { sty }
+  { 2026-05-19~v5.2p~context-sensitive~quotations~(JAW) }
+  {
+    \cs_set:Npn
+      \csq@setmarker@open
+      {
+        \penalty \@M
+        \tag_spacechar_off:
+        \hskip - \csq@themarker \relax
+        \hskip \csq@themarker \relax
+        \tag_spacechar_on:
+      }
+  }
+\ExplSyntaxOff
 \PassOptionsToPackage{style=iso-authoryear}{biblatex}
 \RequirePackage{biblatex}
+%% Give web addresses without a scheme, such as `www.example.org`, the scheme `https://`. Otherwise, links to them would
+%% be relative links to files rather than links to web pages, in PDF as well as in HTML and EPUB.
+\DeclareSourcemap{%
+  \maps[datatype=bibtex]{%
+    \map{%
+      \step[fieldsource=url, notmatch=\regexp{\A[a-zA-Z][a-zA-Z0-9+.-]*:}, final]%
+      \step[fieldsource=url, match=\regexp{\A}, replace={https://}]%
+    }%
+  }%
+}
 \urlstyle{same}
 \setlength\bibitemsep{0.5\baselineskip}
 
@@ -442,6 +522,91 @@
   }
 \ExplSyntaxOff
 
+% HTML mode
+%% HTML and EPUB documents are derived from tagged PDF documents, see the files `pdftoolkit/pdf-to-html.php` and
+%% `pandoc/istqb-html.lua`. The script `template.py` compiles these PDF documents separately from the PDF documents for
+%% printing, and it defines `\istqbhtmlmode` before the class is loaded. In this HTML mode, the PDF documents omit
+%% parts that make no sense in HTML and EPUB, such as the index, and structure classes mark the parts of the documents
+%% that HTML and EPUB style. PDFToolkit passes the structure classes on to HTML as the attribute `class`. In PDF, they
+%% only carry the placement that the structures which use them have anyway. Otherwise, the layout is the same as for
+%% printing.
+\ExplSyntaxOn
+\bool_new:N \g_istqb_html_mode_bool
+\cs_if_exist:NT
+  \istqbhtmlmode
+  { \bool_gset_true:N \g_istqb_html_mode_bool }
+\bool_if:NT
+  \g_istqb_html_mode_bool
+  {
+    \clist_map_inline:nn
+      {
+        istqb-landing-page,
+        istqb-landing-title,
+        istqb-hands-on-objective,
+        istqb-objectives,
+        istqb-traceability-matrix,
+      }
+      {
+        \tagpdfsetup
+          { role/new-attribute = { #1 } { /O /Layout /Placement /Block } }
+      }
+    \clist_map_inline:nn
+      {
+        istqbbluetableheader,
+        istqbgreentableheader,
+      }
+      {
+        \tagpdfsetup
+          { role/new-attribute = { #1 } { /O /Layout /Placement /Inline } }
+      }
+  }
+%%% In HTML mode, tag the following paragraphs as a `Div` with a structure class.
+\cs_new_protected:Nn
+  \istqb_tag_div_begin:n
+  {
+    \bool_if:NT
+      \g_istqb_html_mode_bool
+      {
+        \par
+        \tag_struct_begin:n
+          {
+            tag = Div,
+            attribute-class = #1,
+          }
+      }
+  }
+\cs_new_protected:Nn
+  \istqb_tag_div_end:
+  {
+    \bool_if:NT
+      \g_istqb_html_mode_bool
+      {
+        \par
+        \tag_struct_end:
+      }
+  }
+%%% Give a table cell a background color. In HTML mode, also tag its contents as a `Span` with the color as its structure
+%%% class.
+\cs_new_protected:Nn
+  \istqb_colored_cell:nn  % #1: color, #2: contents
+  {
+    \cellcolor { #1 }
+    \bool_if:NTF
+      \g_istqb_html_mode_bool
+      {
+        \mode_leave_vertical:
+        \UseTaggingSocket { inline/begin }
+          {
+            tag = Span,
+            attribute-class = #1,
+          }
+        #2
+        \UseTaggingSocket { inline/end }
+      }
+      { #2 }
+  }
+\ExplSyntaxOff
+
 % Landing Page
 \ExplSyntaxOn
 \tl_new:N \g_istqb_type_tl
@@ -449,6 +614,36 @@
 \seq_new:N \g_istqb_third_parties_seq
 \prop_new:N \g_istqb_third_party_logos_prop
 \RequirePackage{graphbox}
+%%% To implement keys such as `align`, the package graphbox wraps every image into a `\parbox`. latex-lab tags the `\parbox`
+%%% as an empty structure after the image, which ends the paragraph with the image: e.g., the second logo of a third party
+%%% on the landing page wouldn't be centered in HTML and EPUB derived from the tagged PDF. Unless an image uses a key of
+%%% graphbox, we include it without the wrapper, which has the same dimensions as the image.
+\cs_new:Npn \__istqb_graphbox_settings:
+  {
+    \Gin@box@align \Gin@box@hsmash \Gin@box@hshift \Gin@box@vshift
+    \Gin@box@lmargin \Gin@box@rmargin \Gin@box@tmargin \Gin@box@bmargin
+    \legacy_if:nT { Gin@box@hide } { hide }
+    \legacy_if:nT { Gin@box@vsmash } { vsmash }
+  }
+\tl_const:Ne \c__istqb_graphbox_defaults_tl { \__istqb_graphbox_settings: }
+\tl_new:N \l__istqb_graphbox_settings_tl
+\cs_new_eq:NN \__istqb_graphbox_setfile:nnn \Gin@setfile
+\cs_set_protected:Npn \Gin@setfile #1#2#3
+  {
+    \tl_set:Ne \l__istqb_graphbox_settings_tl { \__istqb_graphbox_settings: }
+    \tl_if_eq:NNTF \l__istqb_graphbox_settings_tl \c__istqb_graphbox_defaults_tl
+      { \old@box@Gin@setfile {#1} {#2} {#3} }
+      { \__istqb_graphbox_setfile:nnn {#1} {#2} {#3} }
+  }
+%%% For the same reason, we don't use the key `align = c` of graphbox for the logos of third parties. Instead, we move each
+%%% logo by the same amount as `align = c` does: down by half its height and up by 0.580645161ex.
+\cs_new_protected:Nn
+  \istqb_center_logo_vertically:n
+  {
+    \raisebox
+      { \dim_eval:n { 0.580645161ex - 0.5 \height } }
+      { #1 }
+  }
 \newcommand
   \istqblandingpage
   {
@@ -457,8 +652,10 @@
     \group_begin:
     \parskip=0pt
     \centering
+    \istqb_tag_div_begin:n { istqb-landing-page }
     \leavevmode
     \par
+    \istqb_tag_div_begin:n { istqb-landing-title }
     \normalfont
     \bfseries
     \fontsize { 24 } { 28.8 } \selectfont
@@ -486,7 +683,9 @@
         \\
       }
     \g_istqb_type_tl
-    \par \vfill \vfill
+    \par
+    \istqb_tag_div_end:
+    \vfill \vfill
     \normalfont
     \itshape
     \fontsize { 18 } { 21.6 } \selectfont
@@ -508,7 +707,7 @@
     \par \vspace { 0.3in }
     \leaders \vrule width \textwidth \vskip 1pt
     \par \vfill \vfill
-    \includegraphics [ height = 1.2in ] { \g_istqb_logo_tl }
+    \includegraphics [ height = 1.2in, alt = \istqborgname ] { \g_istqb_logo_tl }
     \seq_if_empty:NTF
       \g_istqb_third_parties_seq
       { \par \vfill \vfill \vfill \vfill \vfill \vfill }
@@ -557,19 +756,20 @@
               { ##1 }
               \l_tmpa_tl
               {
-                \tl_set:Nn
+                \tl_set:Nx
                   \l_tmpb_tl
                   {
-                    \includegraphics
-                      [
-                        align = c,
-                        width = 2in,
-                        height = 0.4in,
-                      ]
+                    \exp_not:N \istqb_center_logo_vertically:n
+                      {
+                        \exp_not:N \includegraphics
+                          [
+                            width = 2in,
+                            height = 0.4in,
+                            alt = { \exp_not:n { ##1 } },
+                          ]
+                          { \l_tmpa_tl }
+                      }
                   }
-                \tl_put_right:Nx
-                  \l_tmpb_tl
-                  { { \l_tmpa_tl } }
                 \seq_put_right:NV
                   \l_tmpa_seq
                   \l_tmpb_tl
@@ -581,6 +781,7 @@
         \par
       }
     \par
+    \istqb_tag_div_end:
     \group_end:
     \clearpage
   }
@@ -600,8 +801,10 @@
     \int_if_zero:VF
       \g_istqb_previous_heading_level_int
       {
-        % Encourage page breaks before sections
-        \penalty -2000
+        % Encourage page breaks before sections, unless the section directly follows another heading
+        \legacy_if:nF
+          { @nobreak }
+          { \penalty -2000 }
         % Discourage page breaks between sections and subsections in TOC
         \int_compare:nT
           { \g_istqb_previous_heading_level_int < #1 }
@@ -610,6 +813,10 @@
         \int_compare:nT
           { \g_istqb_previous_heading_level_int > #1 }
           { \addtocontents { toc } { \pagebreak[0] } }
+        % Directly after another heading, the above writes to TOC would allow a page break between the headings
+        \legacy_if:nT
+          { @nobreak }
+          { \nobreak }
       }
     \int_gset:Nn
       \g_istqb_previous_heading_level_int
@@ -620,72 +827,150 @@
   { VF }
 \ExplSyntaxOff
 %% Sections, subsections, and subsubsections
-\RequirePackage{tcolorbox}
-\tcbset{
-  istqb/section/.style={
-    boxrule=0.95pt,
-    colframe=black,
-    colback=white,
-    left=0.08in,
-    right=0.2in,
-    top=0.05in,
-    bottom=0in,
-    before skip=0pt,
-    after skip=0pt,
-    left skip=0in,
-    right skip=0in,
-    boxsep=0pt,
-    arc=0mm,
-    outer arc=0mm,
-  },
-  istqb/subsection/.style={
-    istqb/section,
-    boxrule=0.63pt,
-    top=0.035in,
+%%% We customize the heading templates of the LaTeX kernel, which produce tagged PDF, rather than use the package
+%%% titlesec, whose commands `\titleformat`, `\titlespacing`, and `\titlelabel` are not supported with tagging. The
+%%% heading templates are only available with `\DocumentMetadata`, which the script template.py adds to TeX files.
+%%% See also <https://github.com/istqborg/istqb_product_base/issues/152#issuecomment-5715946481>.
+\ExplSyntaxOn
+\msg_new:nnnn
+  { istqb }
+  { missing-heading-templates }
+  {
+    The~class~istqb~requires~the~heading~templates~of~the~LaTeX~kernel,~which~are~only~available~with~
+    \iow_char:N\\DocumentMetadata.
   }
+  {
+    Typeset~the~document~with~the~command~"istqb-template~compile-tex-to-pdf",~which~adds~
+    \iow_char:N\\DocumentMetadata~automatically.
+  }
+\cs_if_exist:NF
+  \ParseLaTeXeHeading
+  {
+    \msg_fatal:nn
+      { istqb }
+      { missing-heading-templates }
+  }
+\ExplSyntaxOff
+%%% Units of vertical space before and after headings, taken from the package titlesec.
+\newskip\istqbbeforetitleunit
+\istqbbeforetitleunit=1ex\@plus.3ex\@minus.06ex
+\newskip\istqbaftertitleunit
+\istqbaftertitleunit=1ex\@plus.1ex
+%%% The package parskip subtracts \parskip from the vertical space that titlesec adds before and after headings, but it
+%%% doesn't patch the heading templates. Therefore, we subtract \parskip from the vertical space ourselves. In version 1.2.2
+%%% of this class, where framed headings were drawn by the package tcolorbox inside headings typeset by the package
+%%% titlesec, \parskip was subtracted twice from the vertical space around framed headings and the frames were followed
+%%% by the depth of a strut in the text font (3.6pt), which we add to the vertical space after framed headings. Like in
+%%% version 1.2.2, we also don't add interline glue above and below framed headings and we add an empty vertical space
+%%% after the headings, so that \addvspace in the following material doesn't absorb the space after the headings.
+%%%
+%%% We reported the missing support for the heading templates in parskip in
+%%% <https://github.com/FrankMittelbach/fmitex-parskip/issues/6>. If parskip or the heading templates start to subtract
+%%% \parskip themselves, the vertical space around all headings shrinks by \parskip. Then, remove one subtraction of
+%%% \parskip from each `before-vspace` and `after-vspace` below (for section and subsection, change `\parskip * 2` to
+%%% `\parskip`; for subsubsection and paragraph, remove `- \parskip`) and the one in the question headings of the theme
+%%% istqb/sample-exam/questions.
+\newskip\istqbafterframedtitleadjustment
+\istqbafterframedtitleadjustment=3.6pt
+\newcommand\istqbframedheadingend{\vskip\z@\nointerlineskip\@afterheading}
+%%% Frames around sections and subsections.
+\newdimen\istqbheadinglinewidth
+\newdimen\istqbheadingwidth
+\newcommand\istqbheadingframe[3]{% #1: rule width, #2: space above the heading text, #3: heading material
+  \begingroup
+  \setlength\fboxrule{#1}%
+  \setlength\fboxsep{0pt}%
+  % The heading templates reduce \linewidth by the left and right margins of the heading. In our headings, these
+  % margins are inside the frame, which spans the whole \hsize.
+  \setlength\istqbheadinglinewidth{\dimexpr\linewidth - 2\fboxrule\relax}%
+  \setlength\istqbheadingwidth{\dimexpr\hsize - 2\fboxrule\relax}%
+  \setbox\z@\vbox{%
+    \hsize\istqbheadingwidth
+    \linewidth\istqbheadinglinewidth
+    \parindent\z@
+    \parskip\z@skip
+    \vspace*{#2}%
+    % Like titlesec, use a strut, so that the height of the frame does not depend on the letters in the heading. The
+    % heading material ends the paragraph, so we can't also add a strut after it.
+    \strut#3%
+  }%
+  % Make the frame span the whole \hsize, although the lines in the heading are shorter.
+  \wd\z@\istqbheadingwidth
+  % Like titlesec, make the depth of the last line in the heading at least the depth of a strut.
+  \ifdim\dp\z@<\dp\strutbox
+    \dp\z@\dp\strutbox
+  \fi
+  \fbox{\box\z@}%
+  \endgroup
+  % Like titlesec and tcolorbox in version 1.2.2 of this class, don't add interline glue above the framed heading.
+  \lineskiplimit\maxdimen
+  \lineskip\z@
 }
-\RequirePackage{xpatch}
-\xpatchcmd{\section}{\normalfont\Large\bfseries}{\istqbsectionbox}{}{\PatchFailed}
-\xpatchcmd{\subsection}{\normalfont\large\bfseries}{\istqbsubsectionbox}{}{\PatchFailed}
-\RequirePackage{titlesec, etoolbox}
-\pretocmd{\section}{\clearpage}{}{\PatchFailed}
-\newcommand\istqbsectionbox[1]{%
-  \clearpage
-  \begin{tcolorbox}[istqb/section]
-    \normalfont
-    \bfseries
-    \fontsize{16}{19.2}\selectfont
-    \phantomsection
-    \begingroup
-    \titlelabel{\thetitle\kern0.3em}
-    #1%
-    \endgroup
-  \end{tcolorbox}%
+\EditInstance{heading}{section}{
+  placement = top,
+  % Unlike `placement = top`, don't use the page style plain on the first page of a section.
+  placement-start-code = \clearpage\global\@topnum\z@,
+  placement-end-code = \istqbframedheadingend,
+  before-vspace = 0pt,
+  after-vspace = \istqbaftertitleunit * 47 / 20 - \parskip * 2 + \istqbafterframedtitleadjustment,
+  heading-decls = \normalfont\bfseries\fontsize{16}{19.2}\selectfont,
+  heading-format = \istqbheadingframe{0.95pt}{0.05in}{#1},
 }
-\newcommand\istqbsubsectionbox[1]{%
-  \begin{tcolorbox}[istqb/subsection]
-    \normalfont
-    \mdseries
-    \fontsize{14}{16.8}\selectfont
-    \phantomsection
-    \begingroup
-    \titlelabel{\thetitle\kern0.3em}
-    #1%
-    \endgroup
-  \end{tcolorbox}%
+\EditInstance{headformat}{section}{
+  left-margin = 0.08in,
+  right-margin = 0.2in,
+  separator-b = \hspace{0.3em},
 }
-\titleformat\subsubsection
-{% format
-    \normalfont
-    \mdseries
-    \fontsize{12}{14.4}\selectfont
-}%
-{\thesubsubsection}% label
-{0.5em}% sep
-{}% before-code
-\titlespacing\section{0pt}{0pt}{*2.35}
-\titlespacing\subsection{0pt}{*5.5}{*2.3}
-\titlespacing\subsubsection{0pt}{*3.25}{*1}
+\EditInstance{heading}{subsection}{
+  placement-end-code = \istqbframedheadingend,
+  before-vspace = \istqbbeforetitleunit * 11 / 2 - \parskip * 2,
+  after-vspace = \istqbaftertitleunit * 23 / 10 - \parskip * 2 + \istqbafterframedtitleadjustment,
+  heading-decls = \normalfont\mdseries\fontsize{14}{16.8}\selectfont,
+  heading-format = \istqbheadingframe{0.63pt}{0.035in}{#1},
+}
+\EditInstance{headformat}{subsection}{
+  left-margin = 0.08in,
+  right-margin = 0.2in,
+  separator-b = \hspace{0.3em},
+}
+\EditInstance{heading}{subsubsection}{
+  before-vspace = \istqbbeforetitleunit * 13 / 4 - \parskip,
+  after-vspace = \istqbaftertitleunit - \parskip,
+  heading-decls = \normalfont\mdseries\fontsize{12}{14.4}\selectfont,
+}
+\EditInstance{headformat}{subsubsection}{
+  separator-b = \hspace{0.5em},
+}
+%%% Like the units above, the vertical space before paragraph headings is evaluated in the font of the preamble, as it
+%%% was in the package titlesec, rather than in the font of the document text, as it would be in the heading templates.
+%%% For the subtraction of \parskip, see <https://github.com/FrankMittelbach/fmitex-parskip/issues/6> and the comment
+%%% above.
+\newskip\istqbbeforeparagraphskip
+\istqbbeforeparagraphskip=3.25ex\@plus1ex\@minus.2ex
+\EditInstance{heading}{paragraph}{
+  before-vspace = \istqbbeforeparagraphskip - \parskip,
+}
+%%% Paragraph headings such as "Keywords" are tagged one level below the preceding heading of a section, e.g. as `H2`
+%%% in a section, rather than always as `H4`, so that the levels of headings don't skip. Assistive technology uses
+%%% the levels to navigate documents, and accessibility checkers such as DAISY Ace report skipped levels.
+\ExplSyntaxOn
+\AddToHook
+  { cmd / paragraph / before }
+  {
+    \exp_args:Nne
+      \AssignStructureRole
+      { sec / 4 / title }
+      {
+        H
+        \int_eval:n
+          {
+            \int_min:nn
+              { \g_istqb_previous_heading_level_int + 1 }
+              { 6 }
+          }
+      }
+  }
+\ExplSyntaxOff
 %%% Document commands
 \ExplSyntaxOn
 \tl_new:N \g_istqb_current_chapter_name_tl
@@ -735,7 +1020,7 @@
 \RequirePackage{xparse}
 \newenvironment{istqbappendices}{%
   \begingroup
-  \let\istqboldsection\section
+  \DeclareCommandCopy\istqboldsection\section
   \RenewDocumentCommand\section{sm}{%
     \stepcounter{istqbappendix}%
     \IfBooleanTF
@@ -767,8 +1052,9 @@
       {
         \par
         \kern -0.03in
+        %% Unlike `\enspace`, which is a kern, unbreakable glue of the same width gives a space in the tagged text.
         \paragraph
-          { ##1 \enspace ##2 }
+          { ##1 \nobreak \hskip 0.5em \relax ##2 }
         \par
         \leavevmode
       }
@@ -777,25 +1063,56 @@
     \par
     \kern 0.12in
   }
+%%% Rows are separated rather than terminated by `\\`. Otherwise, the code that runs after the last subobjective
+%%% would start a new row, which would be empty but still present in the tagged PDF.
+\bool_new:N
+  \g_istqb_first_subobjective_bool
+\dim_new:N
+  \g_istqb_subobjective_strut_dim
 \newenvironment
   { istqb subobjectives }
   {
+    \bool_gset_true:N
+      \g_istqb_first_subobjective_bool
     \cs_gset:cpn
       { istqb subobjective }
       ##1##2
       {
-        ##1 & ##2 \\[0.07in]
+        \bool_if:NTF
+          \g_istqb_first_subobjective_bool
+          {
+            \bool_gset_false:N
+              \g_istqb_first_subobjective_bool
+          }
+          { \\[0.07in] }
+        ##1 & ##2
       }
     \LTpre=0.08in
     \LTpost=0.12in
+    \istqb_tag_div_begin:n { istqb-objectives }
     \begin
       { longtable }
       { @{} p{1in} @{} p{\dimexpr(\linewidth - 1in)} @{} }
   }
   {
+    \dim_gset:Nn
+      \g_istqb_subobjective_strut_dim
+      { \box_ht:N \@arstrutbox + \box_dp:N \@arstrutbox }
+    \bool_if:NF
+      \g_istqb_first_subobjective_bool
+      { \\[0.07in] }
     \end
       { longtable }
+    \istqb_tag_div_end:
     \istqb_negative_skip_after_last_subobjective:
+  }
+%%% Before rows were separated rather than terminated, the code after the last learning objective started an empty
+%%% row. This function reproduces its vertical space after the table, so that the layout stays the same.
+\cs_new_protected:Nn
+  \istqb_skip_after_learning_subobjectives:
+  {
+    \par
+    \kern \g_istqb_subobjective_strut_dim
   }
 \cs_new:Nn
   \istqb_negative_skip_after_last_subobjective:
@@ -806,17 +1123,43 @@
 \ExplSyntaxOff
 
 %% Hands-on objectives
-\RequirePackage{mdframed}
-\newmdenv[%
-  skipabove = 10pt,
-  skipbelow = 5pt,
-  frametitleaboveskip = 10pt,
-  frametitlebelowskip = 10pt,
-  innerleftmargin = 5pt,
-  innerrightmargin = 5pt,
-  innertopmargin = 0pt,
-  innerbottommargin = 10pt,
-]{istqbhandsonobjectivesection}
+\RequirePackage{tcolorbox}
+\tcbuselibrary{breakable}
+\tcbset{
+  istqb/hands-on-objective/.style={
+    breakable,
+    boxrule=0.4pt,
+    colframe=black,
+    colback=white,
+    coltitle=black,
+    colbacktitle=white,
+    fonttitle=\normalfont\bfseries,
+    titlerule=0pt,
+    arc=0mm,
+    outer arc=0mm,
+    boxsep=0pt,
+    left=5pt,
+    right=5pt,
+    top=0pt,
+    bottom=10pt,
+    lefttitle=5pt,
+    righttitle=5pt,
+    toptitle=10pt,
+    bottomtitle=10pt,
+    before skip=10pt,
+    % Reproduce the vertical space after the box in version 1.2.2 of this class, which used the package mdframed.
+    after skip=12pt,
+  }
+}
+\newtcolorbox{istqbhandsonobjectivesection}[1][]{istqb/hands-on-objective, #1}
+\ExplSyntaxOn
+\AddToHook
+  { env / istqbhandsonobjectivesection / before }
+  { \istqb_tag_div_begin:n { istqb-hands-on-objective } }
+\AddToHook
+  { env / istqbhandsonobjectivesection / after }
+  { \istqb_tag_div_end: }
+\ExplSyntaxOff
 
 %% Learning objectives
 \RequirePackage{longtable}
@@ -987,6 +1330,18 @@
 \RequirePackage{imakeidx}
 \makeindex[columns=2, columnsep=1cm, noautomatic]
 \indexsetup{firstpagestyle=fancy}
+%%% The index makes no sense in HTML and EPUB, which have no page numbers, see section "HTML mode" above. The index is a
+%%% numbered section, so we still increment the number of sections, so that the following sections keep their numbers.
+\ExplSyntaxOn
+\bool_if:NT
+  \g_istqb_html_mode_bool
+  {
+    \RenewDocumentCommand
+      \printindex
+      { o }
+      { \stepcounter { section } }
+  }
+\ExplSyntaxOff
 %% Ensure that the index is numbered and part of the table of contents.
 \renewcommand\imki@indexlevel{\section}
 %% Remove spaces between indexed items.
@@ -996,49 +1351,562 @@
 % Hyperlinks
 \PassOptionsToPackage{hidelinks, bookmarksnumbered}{hyperref}
 \RequirePackage{hyperref}
+%% PDF/UA-2 requires the title of the document in the metadata. We use the same title as in the header of the pages, see
+%% `\istqb_title_set:Nnn`.
+\ExplSyntaxOn
+\tl_new:N \l_istqb_pdf_title_tl
+\AddToHook
+  { begindocument }
+  {
+    \istqb_title_set:Nnn
+      \l_istqb_pdf_title_tl
+      { \use:n }
+      { ~ }
+    \tl_if_empty:NF
+      \l_istqb_pdf_title_tl
+      {
+        \exp_args:Ne
+          \hypersetup
+          { pdftitle = { \exp_not:V \l_istqb_pdf_title_tl } }
+      }
+  }
+\ExplSyntaxOff
 
 % Tables
+%% We typeset tables with the packages longtable and xltabular, which are compatible with tagging.
+%% See also <https://github.com/istqborg/istqb_product_base/issues/152#issuecomment-5715946481>.
 \RequirePackage{xcolor}
 \definecolor{istqbgraytableheader}{HTML}{D9D9D9}
 \definecolor{istqbbluetableheader}{HTML}{B5C5E5}
 \definecolor{istqbgreentableheader}{HTML}{C5E0B3}
-\RequirePackage{tabularray}
+\RequirePackage{longtable}
+\RequirePackage{xltabular}
 \ExplSyntaxOn
-\DeclareTblrTemplate { contfoot } { default } { }
-\DeclareTblrTemplate { conthead } { default } { }
-\DeclareTblrTemplate { caption } { default } { }
-\DeclareTblrTemplate { caption-sep } { default } { :~ }
-\DeclareTblrTemplate { conthead } { default } { }
-\DeclareTblrTemplate { capcont } { default } { }
-\NewTblrEnviron
-  { istqb table }
-\SetTblrOuter
-  [ istqb table ]
+\tl_new:N \l_istqb_table_tl
+\tl_new:N \l_istqb_table_end_tl
+\bool_new:N \g_istqb_table_multiline_row_bool
+%%% The distance of the baseline from the top and the bottom of a row with a single line of text and the distance of the
+%%% first baseline from the top of a row with several lines of text, see `\istqb_table:nnnnn`.
+\dim_const:Nn \c_istqb_table_row_height_dim { 10.6pt }
+\dim_const:Nn \c_istqb_table_row_depth_dim { 5.4pt }
+\dim_const:Nn \c_istqb_table_first_line_height_dim { 9.4pt }
+\tl_new:N \l_istqb_table_caption_tl
+\tl_new:N \l_istqb_table_label_tl
+\tl_new:N \l_istqb_table_header_tl
+\tl_new:N \l_istqb_table_body_tl
+\seq_new:N \l_istqb_table_rows_seq
+\keys_define:nn
+  { istqb / table }
   {
-    long,
-    entry = none,
-    label = none,
-    presep = \medskipamount,
-    postsep = \medskipamount,
+    caption .tl_set:N = \l_istqb_table_caption_tl,
+    label .tl_set:N = \l_istqb_table_label_tl,
   }
-\SetTblrInner
-  [ istqb table ]
+%%% In tagged PDF, the package longtable doesn't forget the cells that multi-row cells span from one table to the next,
+%%% so that the cells would be missing from the structure of the following tables. Therefore, we forget these cells
+%%% before and after each of our tables ourselves.
+\cs_new_protected:Nn
+  \istqb_table_clear_tagging_cell_data:
+  { \UseTaggingSocket { tbl/init/celldata } }
+%%% In tagged PDF, LaTeX gives table cells their attributes, such as the scope of header cells and the number of rows
+%%% and columns that cells span, through attribute classes (`/C`). That is valid, but the PDF Accessibility Checker
+%%% (PAC) and Adobe Acrobat ignore attribute classes, so PAC reports each header cell as "Table header cell has no
+%%% associated subcells", see <https://github.com/latex3/tagging-project/issues/1734>. Therefore, we also write the
+%%% attributes of table cells directly on the structure elements (`/A`). We keep the attribute classes, so that tools
+%%% that use them, such as PDFToolkit, aren't affected. If the internals of the package tagpdf change, we do nothing.
+\tl_new:N \l__istqb_tag_attribute_classes_tl
+\tl_new:N \l__istqb_tag_attribute_class_tl
+\tl_new:N \l__istqb_tag_attribute_entry_tl
+\tl_new:N \l__istqb_tag_attributes_tl
+\tl_new:N \l__istqb_tag_existing_attributes_tl
+\str_new:N \l__istqb_tag_attribute_entry_str
+\seq_new:N \l__istqb_tag_attribute_classes_seq
+\int_new:N \l__istqb_tag_attributes_int
+\cs_new_protected:Nn
+  \__istqb_tag_add_table_attributes:n  % #1: the number of a structure element
   {
-    rowhead = 1,
-    row { 1 } = { istqb gray table header },
-    hlines,
-    stretch = 0,
-    rows = { ht = \baselineskip },
-    colsep = 3pt,
+    \prop_get:cnNT
+      { g__tag_struct_ #1 _prop }
+      { C }
+      \l__istqb_tag_attribute_classes_tl
+      {
+        % Collect the attributes of the attribute classes of the structure element that belong to tables.
+        \tl_clear:N
+          \l__istqb_tag_attributes_tl
+        \int_zero:N
+          \l__istqb_tag_attributes_int
+        \tl_remove_all:Nn
+          \l__istqb_tag_attribute_classes_tl
+          { [ }
+        \tl_remove_all:Nn
+          \l__istqb_tag_attribute_classes_tl
+          { ] }
+        \seq_set_split:NnV
+          \l__istqb_tag_attribute_classes_seq
+          { / }
+          \l__istqb_tag_attribute_classes_tl
+        \seq_map_inline:Nn
+          \l__istqb_tag_attribute_classes_seq
+          {
+            \tl_set:Ne
+              \l__istqb_tag_attribute_class_tl
+              { / \tl_trim_spaces:n { ##1 } }
+            \prop_get:NVNT
+              \g__tag_attr_entries_prop
+              \l__istqb_tag_attribute_class_tl
+              \l__istqb_tag_attribute_entry_tl
+              {
+                \str_set:NV
+                  \l__istqb_tag_attribute_entry_str
+                  \l__istqb_tag_attribute_entry_tl
+                \str_remove_all:Nn
+                  \l__istqb_tag_attribute_entry_str
+                  { ~ }
+                \str_if_in:NnT
+                  \l__istqb_tag_attribute_entry_str
+                  { /O/Table }
+                  {
+                    \tl_put_right:Ne
+                      \l__istqb_tag_attributes_tl
+                      { \c_space_tl << \exp_not:V \l__istqb_tag_attribute_entry_tl >> }
+                    \int_incr:N
+                      \l__istqb_tag_attributes_int
+                  }
+              }
+          }
+        % Add the attributes to the existing attributes of the structure element, if any.
+        \int_compare:nNnT
+          { \l__istqb_tag_attributes_int } > { 0 }
+          {
+            \prop_get:cnNTF
+              { g__tag_struct_ #1 _prop }
+              { A }
+              \l__istqb_tag_existing_attributes_tl
+              {
+                \tl_remove_once:Nn
+                  \l__istqb_tag_existing_attributes_tl
+                  { [ }
+                \tl_remove_once:Nn
+                  \l__istqb_tag_existing_attributes_tl
+                  { ] }
+                \prop_gput:cne
+                  { g__tag_struct_ #1 _prop }
+                  { A }
+                  {
+                    [
+                      \exp_not:V \l__istqb_tag_existing_attributes_tl
+                      \exp_not:V \l__istqb_tag_attributes_tl
+                    ]
+                  }
+              }
+              {
+                \prop_gput:cne
+                  { g__tag_struct_ #1 _prop }
+                  { A }
+                  {
+                    \int_compare:nNnT { \l__istqb_tag_attributes_int } > { 1 } { [ }
+                    \exp_not:V \l__istqb_tag_attributes_tl
+                    \int_compare:nNnT { \l__istqb_tag_attributes_int } > { 1 } { ] }
+                  }
+              }
+          }
+      }
   }
+\hook_gput_code:nnn
+  { begindocument }
+  { istqb }
+  {
+    \bool_lazy_and:nnT
+      { \cs_if_exist_p:N \__tag_struct_write_obj:n }
+      { \prop_if_exist_p:N \g__tag_attr_entries_prop }
+      {
+        \cs_gset_eq:NN
+          \__istqb_tag_original_struct_write_obj:n
+          \__tag_struct_write_obj:n
+        \cs_gset_protected:Npn
+          \__tag_struct_write_obj:n
+          #1
+          {
+            \__istqb_tag_add_table_attributes:n { #1 }
+            \__istqb_tag_original_struct_write_obj:n { #1 }
+          }
+      }
+  }
+%%% Whether tables are typeset in a box, such as in a question of a sample exam or in a cell of another table, where
+%%% they can't break across pages anyway. The packages longtable and xltabular don't work there: in a box that is later
+%%% unpacked, the penalties of a longtable confuse the output routine, which loses the following text, and a longtable
+%%% in a cell of another table loops forever.
+\bool_new:N \l_istqb_table_in_box_bool
+%%% The package longtable redefines the command `\caption` in its tables, including in their cells, so that it only
+%%% works between rows. Therefore, we keep the command `\caption` of the document text and restore it in cells.
+\hook_gput_code:nnn
+  { begindocument / end }
+  { istqb }
+  {
+    \cs_gset_eq:NN
+      \__istqb_caption:w
+      \caption
+  }
+%%% Prepare for typesetting tables, figures, and captions in a cell of another table, such as in the explanations of
+%%% answers in sample exams. A figure would be tagged as an aside, which isn't allowed in a table cell, so we tag it as
+%%% a section, which may contain a caption, unlike a division.
+\cs_new_protected:Nn
+  \istqb_table_cell_setup:
+  {
+    \bool_set_true:N
+      \l_istqb_table_in_box_bool
+    \cs_set_eq:NN
+      \caption
+      \__istqb_caption:w
+    \AssignStructureRole
+      { float / figure }
+      { Sect }
+  }
+%%% End a paragraph cell like the commands `\LT@endpbox` from the package longtable and `\@endpbox` from the package
+%%% array, but add 2pt instead of `\@finalstrut\@arstrutbox` and record whether the cell is taller than a single line
+%%% of text, see `\istqb_table:nnnnn`.
+\cs_new_protected:Nn
+  \__istqb_table_end_paragraph_cell:
+  {
+    \unskip
+    \par
+    \kern 2pt
+    \color@endgroup
+    \egroup
+    \box_set_to_last:N
+      \l_tmpa_box
+    \dim_compare:nNnT
+      { \box_dp:N \l_tmpa_box } > { \normalbaselineskip }
+      {
+        \bool_gset_true:N
+          \g_istqb_table_multiline_row_bool
+      }
+    \box_use_drop:N
+      \l_tmpa_box
+  }
+%%% At the end of a row, add a strut to the last cell, unless the row contains several lines of text, see
+%%% `\istqb_table:nnnnn`.
+\cs_new_protected:Nn
+  \__istqb_table_prepare_row_strut:
+  {
+    \cs_gset_protected:Npn
+      \do@row@strut
+      {
+        \bool_if:NF
+          \g_istqb_table_multiline_row_bool
+          {
+            \hbox_set:Nn
+              \l_tmpb_box
+              { }
+            \box_set_ht:Nn
+              \l_tmpb_box
+              { \c_istqb_table_row_height_dim }
+            \box_set_dp:Nn
+              \l_tmpb_box
+              { \c_istqb_table_row_depth_dim }
+            \box_use_drop:N
+              \l_tmpb_box
+          }
+        \bool_gset_false:N
+          \g_istqb_table_multiline_row_bool
+        \cs_gset_eq:NN
+          \do@row@strut
+          \scan_stop:
+      }
+    \int_compare:nNnT
+      { \@multicnt } > { 0 }
+      { \do@row@strut }
+  }
+%%% Typeset a table that may break across pages, repeating the header row on every page. If the boolean
+%%% `\l_istqb_table_in_box_bool` is true, typeset a table that can't break across pages instead.
+%%%
+%%% #1: caption (may be empty), #2: label (may be empty), #3: column specification,
+%%% #4: cells of the header row, #5: rows of the table body, each followed by `\\` and a horizontal rule.
+\cs_new_protected:Nn
+  \istqb_table:nnnnn
+  {
+    \group_begin:
+    \istqb_table_clear_tagging_cell_data:
+    \dim_set:Nn
+      \tabcolsep
+      { 3pt }
+    % Reproduce the height of rows in version 1.2.2 of this class, when tables were typeset with the package tabularray
+    % with the settings `rows = { ht = \baselineskip }`, `rowsep = 2pt`, and `stretch = 0`:
+    %
+    % 1. In rows with several lines of text, the first line was preceded by 2pt, which places the first baseline
+    %    9.4pt below the top of the row. We make the strut of the package array just as tall. The package array
+    %    multiplies the depth of \strutbox (3.6pt) and the sum of its height and \extrarowheight by \arraystretch.
+    \cs_set:Npn
+      \arraystretch
+      { 1.5 }
+    \dim_set:Nn
+      \extrarowheight
+      { \c_istqb_table_first_line_height_dim / 3 * 2 - \box_ht:N \strutbox }
+    % 2. In cells with several lines of text, the last line was followed by 2pt instead of the depth of a strut. We
+    %    modify the commands `\LT@endpbox` from the package longtable and `\@endpbox` from the package array, which
+    %    end paragraph cells.
+    \cs_set_protected:Npn
+      \LT@endpbox
+      {
+        \__istqb_table_end_paragraph_cell:
+        \the \LT@p@ftn
+        \global \LT@p@ftn { }
+        \hfil
+      }
+    \cs_set_protected:Npn
+      \@endpbox
+      {
+        \__istqb_table_end_paragraph_cell:
+        \hfil
+      }
+    % 3. In rows with a single line of text, the text was centered in \baselineskip and surrounded by 2pt, which
+    %    places the baseline 10.6pt below the top of the row and 5.4pt above its bottom. At the end of each row, we
+    %    add a strut that is just as tall and deep to the last cell, unless the row contains several lines of text.
+    %    The package array adds the strut in the macro `\do@row@strut` after the last cell of a row has been typeset,
+    %    unless the last cell is a `\multicolumn`, which has already been typeset, so we add the strut directly. We
+    %    modify the commands `\LT@t@bularcr` from the package longtable and `\@xarraycr` from the package array, which
+    %    end rows.
+    \bool_gset_false:N
+      \g_istqb_table_multiline_row_bool
+    \cs_set_eq:NN
+      \__istqb_table_original_LT_t_bularcr:
+      \LT@t@bularcr
+    \cs_set_protected:Npn
+      \LT@t@bularcr
+      {
+        \__istqb_table_prepare_row_strut:
+        \__istqb_table_original_LT_t_bularcr:
+      }
+    \cs_set_eq:NN
+      \__istqb_table_original_xarraycr:
+      \@xarraycr
+    \cs_set_protected:Npn
+      \@xarraycr
+      {
+        \__istqb_table_prepare_row_strut:
+        \__istqb_table_original_xarraycr:
+      }
+    \tl_if_empty:nTF
+      { #1 }
+      {
+        \skip_set:Nn \LTpre { \medskipamount }
+        \skip_set:Nn \LTpost { \medskipamount }
+        % Don't increment the counter of tables for tables without captions.
+        \cs_set:Npn
+          \LTcaptype
+          { }
+      }
+      {
+        % In longtable, the caption is in a row as tall as a row with a single line of text (10.6pt above the baseline).
+        % In version 1.2.2 of this class, tabularray typeset the caption at its natural height (7.4pt).
+        \skip_set:Nn \LTpre { 1.5 \bigskipamount - 3.2pt }
+        \skip_set:Nn \LTpost { 1.5 \bigskipamount }
+      }
+    \bool_if:NTF
+      \l_istqb_table_in_box_bool
+      {
+        % In a box, use the package tabularx if the table contains X columns and the package array otherwise. Like
+        % the package longtable, center the table and surround it with \LTpre and \LTpost. Unlike the package
+        % longtable, the packages array and tabularx don't know the header row, so we tag it as a header row ourselves.
+        \tag_if_active:T
+          {
+            \tagpdfsetup
+              { table / header-rows = { 1 } }
+          }
+        \tl_if_in:nnTF
+          { #3 }
+          { X }
+          {
+            \tl_set:Nn
+              \l_istqb_table_tl
+              { \begin { tabularx } { \linewidth } { #3 } }
+            \tl_set:Nn
+              \l_istqb_table_end_tl
+              { \end { tabularx } }
+          }
+          {
+            \tl_set:Nn
+              \l_istqb_table_tl
+              { \begin { tabular } { #3 } }
+            \tl_set:Nn
+              \l_istqb_table_end_tl
+              { \end { tabular } }
+          }
+        \tl_put_right:Nn
+          \l_istqb_table_tl
+          {
+            \hline
+            \rowcolor { istqbgraytableheader }
+            #4 \\
+            \hline
+            #5
+          }
+        \tl_put_right:NV
+          \l_istqb_table_tl
+          \l_istqb_table_end_tl
+        \par
+        \skip_vertical:N
+          \LTpre
+        \centering
+        % Typeset the caption above the table, like a caption in a float of type `table`. Tag the caption and the table
+        % as a section, since a caption isn't allowed directly in a table cell.
+        \tl_if_empty:nF
+          { #1 }
+          {
+            \tag_struct_begin:n
+              { tag = Sect }
+            \cs_set:Npn
+              \@captype
+              { table }
+            \skip_zero:N
+              \abovecaptionskip
+            \caption { #1 }
+            \tl_if_empty:nF
+              { #2 }
+              { \label { #2 } }
+            \par
+            \skip_vertical:n
+              { 6pt }
+          }
+        \tl_use:N
+          \l_istqb_table_tl
+        \par
+        \tl_if_empty:nF
+          { #1 }
+          { \tag_struct_end: }
+        \skip_vertical:N
+          \LTpost
+      }
+      {
+        % Use the package xltabular if the table contains X columns and the package longtable otherwise.
+        \tl_if_in:nnTF
+          { #3 }
+          { X }
+          {
+            \tl_set:Nn
+              \l_istqb_table_tl
+              { \begin { xltabular } { \linewidth } { #3 } }
+            \tl_set:Nn
+              \l_istqb_table_end_tl
+              { \end { xltabular } }
+          }
+          {
+            \tl_set:Nn
+              \l_istqb_table_tl
+              { \begin { longtable } { #3 } }
+            \tl_set:Nn
+              \l_istqb_table_end_tl
+              { \end { longtable } }
+          }
+        % Typeset the caption and the header row on the first page.
+        \tl_if_empty:nF
+          { #1 }
+          {
+            \tl_put_right:Nn
+              \l_istqb_table_tl
+              { \caption { #1 } }
+            \tl_if_empty:nF
+              { #2 }
+              {
+                \tl_put_right:Nn
+                  \l_istqb_table_tl
+                  { \label { #2 } }
+              }
+            % Like tabularray in version 1.2.2 of this class, put 6pt rather than \baselineskip below the caption.
+            \tl_put_right:Nn
+              \l_istqb_table_tl
+              {
+                \\ [ \dimexpr 6pt - \normalbaselineskip \relax ]
+                \hline
+                \rowcolor { istqbgraytableheader }
+                #4 \\
+                \hline
+                \endfirsthead
+              }
+          }
+        % Typeset the header row on the following pages (and on the first page if there is no caption).
+        \tl_put_right:Nn
+          \l_istqb_table_tl
+          {
+            \hline
+            \rowcolor { istqbgraytableheader }
+            #4 \\
+            \hline
+            \endhead
+            #5
+          }
+        \tl_put_right:NV
+          \l_istqb_table_tl
+          \l_istqb_table_end_tl
+        \tl_use:N
+          \l_istqb_table_tl
+      }
+    \group_end:
+    \istqb_table_clear_tagging_cell_data:
+    % Like tabularray in version 1.2.2 of this class, don't add interline glue between the table and the next line.
+    \nointerlineskip
+  }
+\cs_generate_variant:Nn
+  \istqb_table:nnnnn
+  { nnnVV }
+%%% Typeset a table from rows separated by `\\`, where the first row is the header row.
+%%%
+%%% #1: caption (may be empty), #2: label (may be empty), #3: column specification, #4: rows.
+\cs_new_protected:Nn
+  \istqb_table_from_rows:nnnn
+  {
+    \seq_set_split:Nnn
+      \l_istqb_table_rows_seq
+      { \\ }
+      { #4 }
+    \seq_pop_left:NN
+      \l_istqb_table_rows_seq
+      \l_istqb_table_header_tl
+    \tl_clear:N
+      \l_istqb_table_body_tl
+    \seq_map_inline:Nn
+      \l_istqb_table_rows_seq
+      {
+        \tl_if_blank:nF
+          { ##1 }
+          {
+            \tl_put_right:Nn
+              \l_istqb_table_body_tl
+              { ##1 \\ \hline }
+          }
+      }
+    \istqb_table:nnnVV
+      { #1 }
+      { #2 }
+      { #3 }
+      \l_istqb_table_header_tl
+      \l_istqb_table_body_tl
+  }
+\cs_generate_variant:Nn
+  \istqb_table_from_rows:nnnn
+  { VVnn }
+%%% A table environment with optional keys `caption` and `label` and a mandatory column specification.
+\NewDocumentEnvironment
+  { istqbtable }
+  { O { } m +b }
+  {
+    \group_begin:
+    \keys_set:nn
+      { istqb / table }
+      { #1 }
+    \istqb_table_from_rows:VVnn
+      \l_istqb_table_caption_tl
+      \l_istqb_table_label_tl
+      { #2 }
+      { #3 }
+    \group_end:
+  }
+  { }
 \ExplSyntaxOff
 
 %% Revision History
-\newenvironment{istqbrevisionhistory}{%
-  \begin{istqbtable}{|l|l|X|}%
-}{%
-  \end{istqbtable}%
-}
+\NewDocumentEnvironment{istqbrevisionhistory}{+b}{%
+  \begin{istqbtable}{|l|l|X|}#1\end{istqbtable}%
+}{}
 
 % Structure Tables
 \ExplSyntaxOn
@@ -1046,14 +1914,29 @@
   \l_istqb_external_document_basename_tl
 \int_new:N
   \l_istqb_external_document_last_page_int
+%%% The pages are included as images. Their alternative text says which page of how many it is, e.g. "Page 5 of 12".
+\cs_new:Nn
+  \istqb_structure_tables_alt:n
+  {
+    \istqbpagename
+    \c_space_tl
+    #1
+    \c_space_tl
+    \istqboutofname
+    \c_space_tl
+    \int_use:N
+      \l_istqb_external_document_last_page_int
+  }
 \cs_new_protected:Nn
   \istqb_structure_tables:n
   {
-    \pdfximage
+    %%% Unlike `\pdfximage`, which only exists in pdfTeX, `\graphics_get_pagecount:nN` works with LuaTeX.
+    \graphics_get_pagecount:nN
       { #1.pdf }
+      \l_tmpa_tl
     \int_set:Nn
       \l_istqb_external_document_last_page_int
-      { \the\pdflastximagepages }
+      { \l_tmpa_tl }
     % Overview
     \istqblandscapebegin
     \int_compare:nNnTF
@@ -1064,6 +1947,7 @@
             page = 4,
             trim = {1.75cm~7.5cm~1.75cm~0.75cm},
             clip,
+            alt = { \istqb_structure_tables_alt:n { 4 } },
           ]
           { #1 }
       }
@@ -1076,6 +1960,7 @@
             keepaspectratio,
             width = \linewidth,
             height = 0.5\paperheight,
+            alt = { \istqb_structure_tables_alt:n { 1 } },
           ]
           { #1 }
       }
@@ -1088,10 +1973,11 @@
         \centering
         \includegraphics
           [
-            page = #1,
+            page = ##1,
             height = 0.7\paperheight,
             trim = {0.75cm~0.75cm~0.75cm~0.75cm},
             clip,
+            alt = { \istqb_structure_tables_alt:n { ##1 } },
           ]
           { #1 }
         \par
@@ -1116,52 +2002,76 @@
 
 % Unicode characters
 \RequirePackage{newunicodechar}
+%% Typeset a substitute for a character that is missing from the font. In tagged PDF, the original character is
+%% recorded as the actual text of the substitute, so that it is extracted correctly, e.g. by assistive technologies.
+%% See also <https://github.com/istqborg/istqb_product_base/issues/152#issuecomment-5715946481>.
+%%
+%% The first argument of `\istqbactualtext` is the character code of the original character rather than the character
+%% itself, since the character is active and would be expanded when read back from auxiliary files such as `.toc`.
+\ExplSyntaxOn
+\cs_new_protected:Npn
+  \istqbactualtext
+  #1#2
+  {
+    \tag_mc_end_push:
+    \exp_args:Ne
+      \tag_mc_begin:n
+      { actualtext = \char_generate:nn { #1 } { 12 } }
+    #2
+    \tag_mc_end:
+    \tag_mc_begin_pop:n
+      { }
+  }
+\ExplSyntaxOff
+\newcommand\istqbnewsubstitutedunicodechar[2]{%
+  \newunicodechar{#1}{\texorpdfstring{\istqbactualtext{`#1}{#2}}{#1}}%
+}
 %% Subscripts
-\newunicodechar{₀}{\textsubscript{0}}
-\newunicodechar{₁}{\textsubscript{1}}
-\newunicodechar{₂}{\textsubscript{2}}
-\newunicodechar{₃}{\textsubscript{3}}
-\newunicodechar{₄}{\textsubscript{4}}
-\newunicodechar{₅}{\textsubscript{5}}
-\newunicodechar{₆}{\textsubscript{6}}
-\newunicodechar{₇}{\textsubscript{7}}
-\newunicodechar{₈}{\textsubscript{8}}
-\newunicodechar{₉}{\textsubscript{9}}
-\newunicodechar{ₐ}{\textsubscript{a}}
-\newunicodechar{ₑ}{\textsubscript{e}}
-\newunicodechar{ₒ}{\textsubscript{o}}
-\newunicodechar{ₓ}{\textsubscript{x}}
-\newunicodechar{ₕ}{\textsubscript{h}}
-\newunicodechar{ₖ}{\textsubscript{k}}
-\newunicodechar{ₗ}{\textsubscript{l}}
-\newunicodechar{ₘ}{\textsubscript{m}}
-\newunicodechar{ₙ}{\textsubscript{n}}
-\newunicodechar{ₚ}{\textsubscript{p}}
-\newunicodechar{ₛ}{\textsubscript{s}}
-\newunicodechar{ₜ}{\textsubscript{t}}
-\newunicodechar{₊}{\textsubscript{+}}
-\newunicodechar{₋}{\textsubscript{-}}
-\newunicodechar{₌}{\textsubscript{=}}
-\newunicodechar{₍}{\textsubscript{(}}
-\newunicodechar{₎}{\textsubscript{)}}
+\istqbnewsubstitutedunicodechar{₀}{\textsubscript{0}}
+\istqbnewsubstitutedunicodechar{₁}{\textsubscript{1}}
+\istqbnewsubstitutedunicodechar{₂}{\textsubscript{2}}
+\istqbnewsubstitutedunicodechar{₃}{\textsubscript{3}}
+\istqbnewsubstitutedunicodechar{₄}{\textsubscript{4}}
+\istqbnewsubstitutedunicodechar{₅}{\textsubscript{5}}
+\istqbnewsubstitutedunicodechar{₆}{\textsubscript{6}}
+\istqbnewsubstitutedunicodechar{₇}{\textsubscript{7}}
+\istqbnewsubstitutedunicodechar{₈}{\textsubscript{8}}
+\istqbnewsubstitutedunicodechar{₉}{\textsubscript{9}}
+\istqbnewsubstitutedunicodechar{ₐ}{\textsubscript{a}}
+\istqbnewsubstitutedunicodechar{ₑ}{\textsubscript{e}}
+\istqbnewsubstitutedunicodechar{ₒ}{\textsubscript{o}}
+\istqbnewsubstitutedunicodechar{ₓ}{\textsubscript{x}}
+\istqbnewsubstitutedunicodechar{ₕ}{\textsubscript{h}}
+\istqbnewsubstitutedunicodechar{ₖ}{\textsubscript{k}}
+\istqbnewsubstitutedunicodechar{ₗ}{\textsubscript{l}}
+\istqbnewsubstitutedunicodechar{ₘ}{\textsubscript{m}}
+\istqbnewsubstitutedunicodechar{ₙ}{\textsubscript{n}}
+\istqbnewsubstitutedunicodechar{ₚ}{\textsubscript{p}}
+\istqbnewsubstitutedunicodechar{ₛ}{\textsubscript{s}}
+\istqbnewsubstitutedunicodechar{ₜ}{\textsubscript{t}}
+\istqbnewsubstitutedunicodechar{₊}{\textsubscript{+}}
+\istqbnewsubstitutedunicodechar{₋}{\textsubscript{-}}
+\istqbnewsubstitutedunicodechar{₌}{\textsubscript{=}}
+\istqbnewsubstitutedunicodechar{₍}{\textsubscript{(}}
+\istqbnewsubstitutedunicodechar{₎}{\textsubscript{)}}
 %% Superscripts
-\newunicodechar{⁰}{\textsuperscript{0}}
-\newunicodechar{¹}{\textsuperscript{1}}
-\newunicodechar{²}{\textsuperscript{2}}
-\newunicodechar{³}{\textsuperscript{3}}
-\newunicodechar{⁴}{\textsuperscript{4}}
-\newunicodechar{⁵}{\textsuperscript{5}}
-\newunicodechar{⁶}{\textsuperscript{6}}
-\newunicodechar{⁷}{\textsuperscript{7}}
-\newunicodechar{⁸}{\textsuperscript{8}}
-\newunicodechar{⁹}{\textsuperscript{9}}
-\newunicodechar{ⁱ}{\textsuperscript{i}}
-\newunicodechar{ⁿ}{\textsuperscript{n}}
-\newunicodechar{⁺}{\textsuperscript{+}}
-\newunicodechar{⁻}{\textsuperscript{-}}
-\newunicodechar{⁼}{\textsuperscript{=}}
-\newunicodechar{⁽}{\textsuperscript{(}}
-\newunicodechar{⁾}{\textsuperscript{)}}
+\istqbnewsubstitutedunicodechar{⁰}{\textsuperscript{0}}
+\istqbnewsubstitutedunicodechar{¹}{\textsuperscript{1}}
+\istqbnewsubstitutedunicodechar{²}{\textsuperscript{2}}
+\istqbnewsubstitutedunicodechar{³}{\textsuperscript{3}}
+\istqbnewsubstitutedunicodechar{⁴}{\textsuperscript{4}}
+\istqbnewsubstitutedunicodechar{⁵}{\textsuperscript{5}}
+\istqbnewsubstitutedunicodechar{⁶}{\textsuperscript{6}}
+\istqbnewsubstitutedunicodechar{⁷}{\textsuperscript{7}}
+\istqbnewsubstitutedunicodechar{⁸}{\textsuperscript{8}}
+\istqbnewsubstitutedunicodechar{⁹}{\textsuperscript{9}}
+\istqbnewsubstitutedunicodechar{ⁱ}{\textsuperscript{i}}
+\istqbnewsubstitutedunicodechar{ⁿ}{\textsuperscript{n}}
+\istqbnewsubstitutedunicodechar{⁺}{\textsuperscript{+}}
+\istqbnewsubstitutedunicodechar{⁻}{\textsuperscript{-}}
+\istqbnewsubstitutedunicodechar{⁼}{\textsuperscript{=}}
+\istqbnewsubstitutedunicodechar{⁽}{\textsuperscript{(}}
+\istqbnewsubstitutedunicodechar{⁾}{\textsuperscript{)}}
 %% Punctuation
 \newunicodechar{−}{--}  % Render the minus sign as an en-dash, assuming that the author mistyped.
 %% Math
@@ -1169,8 +2079,8 @@
 \newunicodechar{≥}{\ensuremath{\geq}}
 \newunicodechar{≠}{\ensuremath{\neq}}
 %% Spacing
-\newunicodechar{ }{\,}
-\newunicodechar{ }{\,}
+\istqbnewsubstitutedunicodechar{ }{\,}
+\istqbnewsubstitutedunicodechar{ }{\,}
 \newunicodechar{​}{}
 %% Box-drawing characters from old code pages (e.g. CP437)
 \RequirePackage{pmboxdraw}

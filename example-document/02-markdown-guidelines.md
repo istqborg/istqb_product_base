@@ -346,14 +346,18 @@ If you are writing a document in a flective language other than English such as 
 You can display a figure from the `img/` folder as follows:
 
 ``` md
-![label](istqb-logo-default){width=3cm}
+![label](istqb-logo-default){width=3cm alt="ISTQB® logo"}
 ```
 
 This will produce the following output:
 
-![label](istqb-logo-default){width=3cm}
+![label](istqb-logo-default){width=3cm alt="ISTQB® logo"}
 
 Notice that we did't need to specify the suffix of the figure, it was guessed automatically.
+
+The attribute `alt` specifies an alternative text for the figure. Readers who can't see the figure, such as users of screen readers, will receive the alternative text instead of the figure. Describe briefly what the figure shows, such as `alt="Bar chart of defects found per test level"` rather than `alt="Chart"`. If the alternative text contains spaces, enclose it in double quotes.
+
+Notice that the text in the square brackets isn't an alternative text. It is a label, which you can use to reference the figure as shown below.
 
 You can add a caption to the figure as follows:
 
@@ -365,7 +369,11 @@ This will produce the following output:
 
 ![another-label](istqb-logo-default "Here is a caption describing the image."){width=3cm}
 
+If a figure has a caption but no attribute `alt`, the caption is used as the alternative text. Therefore, you only need to specify the attribute `alt` for a captioned figure if the caption doesn't describe what the figure shows, such as `![another-label](istqb-logo-default "Our logo."){width=3cm alt="ISTQB® logo"}`.
+
 You can reference a captioned figure from the text of the document by writing `<#figure:another-label>`. This will produce the following output: <#figure:another-label>.
+
+If you display a figure with the LaTeX command `\includegraphics` as shown in <#table:long>, specify the alternative text with the key `alt` such as `\includegraphics[alt={ISTQB® logo}]{istqb-logo-default}`.
 
 ## Simple tables
 
@@ -498,7 +506,7 @@ Here is a long paragraph:
 Here is an image:
 \medskip
 
-\includegraphics[width=\linewidth]{istqb-logo-default}
+\includegraphics[width=\linewidth, alt={ISTQB® logo}]{istqb-logo-default}
 
 \\
 \hline
@@ -581,7 +589,7 @@ Here is a long paragraph:
 Here is an image:
 \medskip
 
-\includegraphics[width=\linewidth]{istqb-logo-default}
+\includegraphics[width=\linewidth, alt={ISTQB® logo}]{istqb-logo-default}
 
 \\
 \hline
@@ -698,7 +706,7 @@ You can reference the section from the text of the document by writing `<#sectio
 
 Uncited references are placed in section *Further Reading* at the end of the document.
 You can reference this section from the text of the document by writing `<#section:further-reading>`. This will produce the following output: <#section:further-reading>.
-Furthermore, you can also hide this section by writing `further-reading: false` in the file `metadata.yml.
+Furthermore, you can also hide this section by writing `further-reading: false` in the file `metadata.yml`.
 
 For further instructions on defining references, see the `Bib\LaTeX`{=tex} manual [@kime:2023, Chapter 2].
 
@@ -712,4 +720,4 @@ Words should only be included in the index when they are directly relevant to th
 
 ## Localizations
 
-To localize ISTQB documents into local languages, the support have to be added. See https://github.com/istqborg/istqb_product_base/blob/main/README.md for more details.
+To localize ISTQB documents into local languages, the support have to be added. See <https://github.com/istqborg/istqb_product_base/blob/main/README.md#localizations> for more details.

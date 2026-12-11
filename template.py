@@ -17,11 +17,12 @@ from multiprocessing import Pool
 from pathlib import Path
 import subprocess
 from subprocess import CalledProcessError
-from tempfile import NamedTemporaryFile
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union, TYPE_CHECKING
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union, TYPE_CHECKING
 import os
 import re
 import shutil
+import signal
 import sys
 
 from git import Repo, InvalidGitRepositoryError
@@ -55,8 +56,20 @@ except InvalidGitRepositoryError:
     CURRENT_REPOSITORY = None
 
 LATEXMKRC = ROOT_DIRECTORY / 'latexmkrc'
-ISTQB_CFG = ROOT_DIRECTORY / 'istqb.cfg'
-ISTQB_MK4 = ROOT_DIRECTORY / 'istqb.mk4'
+# LuaLaTeX with tagging takes several minutes to compile a long document, especially when a CI runner with few cores
+# compiles several documents in parallel.
+LATEXMK_TIMEOUT = 1800
+# The exit status of a compilation that took longer than its timeout, as with the command `timeout` of GNU coreutils.
+TIMEOUT_EXIT_STATUS = 124
+# Deriving HTML from a PDF file and converting it with pandoc take seconds even for documents with hundreds of pages.
+HTML_TIMEOUT = 600
+PDFTOOLKIT_DIRECTORY = ROOT_DIRECTORY / 'pdftoolkit'
+PDFTOOLKIT_DRIVER = PDFTOOLKIT_DIRECTORY / 'pdf-to-html.php'
+PANDOC_DIRECTORY = ROOT_DIRECTORY / 'pandoc'
+PANDOC_HTML_READER = PANDOC_DIRECTORY / 'istqb-html.lua'
+PANDOC_CSS = PANDOC_DIRECTORY / 'istqb.css'
+PANDOC_HTML_CSS = PANDOC_DIRECTORY / 'html.css'
+PANDOC_HTML_FILTER = PANDOC_DIRECTORY / 'html.lua'
 
 PANDOC_INPUT_FORMAT = 'commonmark'
 PANDOC_EXTENSIONS = ['bracketed_spans', 'fancy_lists', 'pipe_tables', 'raw_attribute']
@@ -124,6 +137,10 @@ MARKDOWN_HEADING_REGEXP = re.compile(r'^(?P<hashes>#{1,6})\s+(?P<title>.*?)(?P<a
 MARKDOWN_LIST_ITEM_REGEXP = re.compile(r'^(?P<indent>\s*)(?:[-*+]|\d+[.)])\s+(?P<text>.+?)\s*$')
 
 TEXLOGFILTER_FORBIDDEN_LINES = re.compile(r'imakeidx|fancyhdr|newunicodechar|hyperref|lipsum|LaTeX Font Warning|\(Font\)|\\@parboxrestore')
+
+TEX_COMMENT_REGEXP = re.compile(r'(?<!\\)(?P<backslashes>(?:\\\\)*)%.*$', re.MULTILINE)
+DOCUMENT_METADATA_REGEXP = re.compile(r'\\DocumentMetadata(?![a-zA-Z@])')
+BCP_47_LANGUAGE_TAG_REGEXP = re.compile(r'[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*')
 
 
 FileLocation = Tuple[Path, int]
@@ -439,7 +456,7 @@ def _find_files(file_types: Iterable[str], tex_input_paths: Optional[Iterable[Pa
         def keep_path(file_type: str, path: Path) -> bool:
             if path.name.startswith('.'):
                 return False
-            if path.name in {'template.py', 'check-yaml.lua', 'istqb.cfg', 'istqb.mk4', 'latexmkrc', 'requirements.txt'}:
+            if path.name in {'template.py', 'check-yaml.lua', 'latexmkrc', 'requirements.txt'}:
                 return False
             if path.name.startswith('markdowntheme'):
                 return False
@@ -501,7 +518,7 @@ def _find_files(file_types: Iterable[str], tex_input_paths: Optional[Iterable[Pa
                 return False
             if subdirectory == 'istqb_product_base' and 'languages' not in file_types:
                 return False
-            if subdirectory in {'template', 'schema', 'markdown', 'venv'}:
+            if subdirectory in {'template', 'schema', 'markdown', 'venv', 'vendor'}:  # `vendor`: PHP packages of PDFToolkit
                 return False
             return True
 
@@ -526,7 +543,24 @@ def _fixup_languages() -> None:
 
 
 def _run_command(*args: str, text=False, timeout=60) -> Union[str, bytes]:
-    result = subprocess.check_output(args, text=False, stderr=subprocess.STDOUT, timeout=timeout)
+    # With a timeout, the command runs in a session of its own, so that the timeout also stops the processes that the
+    # command started, e.g. LuaLaTeX started by latexmk. Without a timeout, e.g. in the continuous mode of latexmk, the
+    # command stays in our session, so that Ctrl+C stops it.
+    with subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=timeout is not None,
+    ) as process:
+        try:
+            result, _ = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            if hasattr(os, 'killpg'):
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+            # Keep the output of the command until it was stopped.
+            e.output, _ = process.communicate()
+            raise
+    if process.returncode != 0:
+        raise CalledProcessError(process.returncode, args, output=result)
     if text:
         result = result.decode(errors='ignore')
     return result
@@ -612,6 +646,13 @@ def _validate_files(file_types: Iterable[str], silent: bool = False) -> None:
             LOGGER.info('Validated file "%s" with schema "%s"', path, schema.name)
 
     def validate_tex_file(path: Path):
+        document_metadata_line_number = _find_document_metadata(path)
+        if document_metadata_line_number is not None:
+            raise ValueError(
+                f'File "{path}" specifies \\DocumentMetadata on line {document_metadata_line_number}; remove it, since '
+                '\\DocumentMetadata is added automatically when the file is compiled to PDF'
+            )
+
         references = list(_get_references_from_tex_files([path]))
         for (tex_input_path, character_number), original_referenced_path, referenced_paths in references:
             line_number = _get_line_number_from_file_location((tex_input_path, character_number))
@@ -1276,22 +1317,88 @@ def _validate_log_file(input_path: Path) -> None:
         )
 
 
-def _compile_tex_file_to_pdf(input_path: Path, previous_continuous: bool) -> Union[int, Optional[Path]]:
-    if not _should_compile_tex_file_to_pdf(input_path):
-        return
+def _find_document_metadata(input_path: Path) -> Optional[int]:
+    """
+    Find the line number of the first `\\DocumentMetadata` outside comments in a TeX file, if any.
+    """
+    with input_path.open('rt') as f:
+        for line_number, line in enumerate(f, start=1):
+            line = TEX_COMMENT_REGEXP.sub(r'\g<backslashes>', line)
+            if DOCUMENT_METADATA_REGEXP.search(line) is not None:
+                return line_number
+    return None
+
+
+def _get_document_metadata(input_path: Path) -> str:
+    """
+    Produce `\\DocumentMetadata` for a TeX file that will produce tagged PDF that conforms to PDF/UA-2.
+
+    See also <https://github.com/istqborg/istqb_product_base/issues/152#issuecomment-5715946481>.
+    """
+    keys = ['pdfversion=2.0', 'pdfstandard=ua-2', 'tagging=on']
+    metadata_yaml = _get_metadata_yaml(input_path, 'determine the language of the document for \\DocumentMetadata; will not specify it')
+    if metadata_yaml is not None and 'language' in metadata_yaml:
+        language = str(metadata_yaml['language']).strip()
+        if BCP_47_LANGUAGE_TAG_REGEXP.fullmatch(language):
+            keys.insert(0, f'lang={language}')
+        else:
+            _warning('Language "%s" of file "%s" is not a valid BCP 47 language tag; will not specify it in \\DocumentMetadata',
+                     language, input_path)
+    return f'\\DocumentMetadata{{{",".join(keys)}}}'
+
+
+def _get_job_name(input_path: Path, html_mode: bool = False) -> str:
+    return f'{input_path.stem}-html' if html_mode else input_path.stem
+
+
+def _get_latexmk_arguments(input_path: Path, html_mode: bool = False) -> List[str]:
+    # Execute `\DocumentMetadata` before the TeX file, see also file `latexmkrc`. TeX files must not specify their own
+    # `\DocumentMetadata`, which is checked in `_validate_files()`. Since the TeX file is then input by `\input`, we also
+    # need to specify the job name, so that it is not taken from the first file that is input.
+    document_metadata = _get_document_metadata(input_path)
+    LOGGER.debug('Adding %s to file "%s"', document_metadata, input_path)
+    pretex = document_metadata
+    if html_mode:
+        # Compile a tagged PDF file for HTML and EPUB rather than for printing, see section "HTML mode" in the class
+        # istqb. The separate job name keeps the PDF file for printing and the auxiliary files apart.
+        pretex = f'{pretex}\\def\\istqbhtmlmode{{}}'
+    job_name = _get_job_name(input_path, html_mode)
+    return ['-r', f'{LATEXMKRC}', f'-jobname={job_name}', f'-pretex={pretex}', f'{input_path}']
+
+
+def _run_latexmk(input_path: Path, previous_continuous: bool = False, html_mode: bool = False) -> Optional[int]:
+    """
+    Compile a TeX file to tagged PDF with latexmk, producing a PDF file named after the job, see `_get_job_name()`.
+
+    In HTML mode, the PDF file is intended for deriving HTML and EPUB. Return the exit status of latexmk if it failed and
+    `None` otherwise.
+    """
+    latexmk_arguments = _get_latexmk_arguments(input_path, html_mode)
     if previous_continuous:
-        _run_command('latexmk', '-pvc', '-r', f'{LATEXMKRC}', f'{input_path}', timeout=None)
+        _run_command('latexmk', '-pvc', *latexmk_arguments, timeout=None)
     else:
+        # Keep the messages of latexmk, such as the reasons for each run of LuaLaTeX, next to the log files of LuaLaTeX,
+        # see also the file `latexmkrc`.
+        latexmk_log_path = Path(f'{_get_job_name(input_path, html_mode)}.latexmk.log')
         try:
-            _run_command('latexmk', '-r', f'{LATEXMKRC}', f'{input_path}', timeout=600)
-        except CalledProcessError as e:
-            message_parts = ['Compiling the file "%s" returned non-zero exit status %d and the following output:\n\n%s']
-            message_arguments = [input_path, e.returncode, e.output.decode(errors='ignore')]
+            latexmk_log_path.write_bytes(_run_command('latexmk', *latexmk_arguments, timeout=LATEXMK_TIMEOUT))
+        except (CalledProcessError, subprocess.TimeoutExpired) as e:
+            latexmk_log_path.write_bytes(e.output or b'')
+            # A timeout fails the compilation of this file only, so that the other files are still compiled.
+            output = (e.output or b'').decode(errors='ignore')
+            if isinstance(e, subprocess.TimeoutExpired):
+                returncode = TIMEOUT_EXIT_STATUS
+                message_parts = ['Compiling the file "%s" took longer than %d seconds and was stopped after the following output:\n\n%s']
+                message_arguments = [input_path, LATEXMK_TIMEOUT, output]
+            else:
+                returncode = e.returncode
+                message_parts = ['Compiling the file "%s" returned non-zero exit status %d and the following output:\n\n%s']
+                message_arguments = [input_path, returncode, output]
             try:
                 extra_info = '\n'.join(
                     line
                     for line
-                    in _run_command('texlogfilter', '--no-box', f'{input_path.stem}.log', text=True).splitlines()
+                    in _run_command('texlogfilter', '--no-box', f'{_get_job_name(input_path, html_mode)}.log', text=True).splitlines()
                     if not TEXLOGFILTER_FORBIDDEN_LINES.search(line)
                 )
                 message_parts.append('Here is some extra information about the potential causes of the issue:\n\n%s')
@@ -1300,48 +1407,211 @@ def _compile_tex_file_to_pdf(input_path: Path, previous_continuous: bool) -> Uni
                 pass
             message = '\n\n'.join(message_parts)
             LOGGER.error(f'{message}\n', *message_arguments)
-            return e.returncode
+            return returncode
+    return None
+
+
+def _compile_tex_file_to_pdf(input_path: Path, previous_continuous: bool) -> Union[int, Optional[Path]]:
+    if not _should_compile_tex_file_to_pdf(input_path):
+        return
+    returncode = _run_latexmk(input_path, previous_continuous)
+    if returncode is not None:
+        return returncode
     project_name = _get_project_name(input_path)
     output_path = Path(f'{project_name}.pdf')
     input_path.with_suffix('.pdf').rename(output_path)
     return output_path
 
 
-def _compile_tex_file_to_html(input_path: Path, output_directory: Path) -> Optional[Path]:
+def _derive_html_from_pdf(pdf_path: Path, html_path: Path, css_path: Optional[Path] = None) -> Optional[int]:
+    """
+    Derive HTML from a tagged PDF file with PDFToolkit, see file `pdftoolkit/pdf-to-html.php`.
+
+    The HTML file is self-contained: figures are embedded as `data:` URIs. If `css_path` is given, also write the
+    stylesheets that LaTeX attached to the PDF file to it. Return a non-zero exit status if the derivation failed or
+    if PDFToolkit reported an unexpected diagnostic, and `None` otherwise.
+    """
+    html_path.parent.mkdir(parents=True, exist_ok=True)
+    arguments = ['php', f'{PDFTOOLKIT_DRIVER}', f'{pdf_path}', f'{html_path}']
+    if css_path is not None:
+        arguments.append(f'{css_path}')
+    try:
+        result = subprocess.run(arguments, capture_output=True, text=True, timeout=HTML_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        LOGGER.error('Deriving HTML from file "%s" took longer than %d seconds and was stopped.\n', pdf_path, HTML_TIMEOUT)
+        return TIMEOUT_EXIT_STATUS
+    if result.returncode not in (0, 2):
+        LOGGER.error(
+            'Deriving HTML from file "%s" returned non-zero exit status %d and the following output:\n\n%s\n',
+            pdf_path, result.returncode, result.stderr,
+        )
+        return result.returncode
+    report = json.loads(result.stdout)
+    for diagnostic in report['diagnostics']:
+        log = LOGGER.debug if diagnostic['expected'] else LOGGER.error
+        log(
+            'PDFToolkit reported diagnostic "%s" for file "%s": %s (source: %s)',
+            diagnostic['code'], pdf_path, diagnostic['message'], diagnostic['source'],
+        )
+    if result.returncode != 0:
+        return result.returncode
+    return None
+
+
+def _convert_derived_html(input_path: Path, html_path: Path, output_path: Path, *arguments: str) -> Optional[int]:
+    """
+    Convert HTML derived from tagged PDF to another format with pandoc and the reader `pandoc/istqb-html.lua`.
+
+    The reader cleans up the HTML from PDFToolkit, e.g. it keeps MathML and drops page numbers, and the stylesheet
+    `pandoc/istqb.css` reproduces the design of the PDF documents. Return a non-zero exit status on failure and `None`
+    otherwise.
+    """
+    try:
+        result = subprocess.run([
+            'pandoc', f'--from={PANDOC_HTML_READER}', f'--css={PANDOC_CSS}', *arguments, f'--output={output_path}',
+            f'{html_path}',
+        ], capture_output=True, text=True, timeout=HTML_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        LOGGER.error('Converting file "%s" with pandoc took longer than %d seconds and was stopped.\n', html_path, HTML_TIMEOUT)
+        return TIMEOUT_EXIT_STATUS
+    if result.returncode != 0:
+        LOGGER.error(
+            'Converting file "%s" with pandoc returned non-zero exit status %d and the following output:\n\n%s\n',
+            html_path, result.returncode, result.stderr,
+        )
+        return result.returncode
+    for line in result.stderr.splitlines():
+        LOGGER.warning('Pandoc reported for file "%s": %s', input_path, line)
+    return None
+
+
+def _get_html_mode_pdf_path(input_path: Path) -> Path:
+    return input_path.with_name(f'{_get_job_name(input_path, html_mode=True)}.pdf')
+
+
+def _prepare_html_mode_pdf(input_path: Path, from_existing_pdf: bool) -> Optional[int]:
+    """
+    Compile the tagged PDF file in HTML mode, from which HTML and EPUB are derived, or check that it exists.
+
+    With `from_existing_pdf`, the PDF file must have been compiled before, e.g. with the command `compile-tex-to-html-pdf`
+    in another CI job. Return a non-zero exit status on failure and `None` otherwise.
+    """
+    if not from_existing_pdf:
+        return _run_latexmk(input_path, html_mode=True)
+    pdf_path = _get_html_mode_pdf_path(input_path)
+    if not pdf_path.exists():
+        LOGGER.error('File "%s" does not exist; compile it with the command `compile-tex-to-html-pdf` first.\n', pdf_path)
+        return 1
+    return None
+
+
+def _should_compile_tex_file_to_html_or_epub(input_path: Path) -> bool:
+    return _should_compile_tex_file_to_html(input_path) or bool(_should_compile_tex_file_to_epub(input_path))
+
+
+def _compile_tex_file_to_html_pdf(input_path: Path) -> Union[int, Optional[Path]]:
+    """
+    Compile a TeX file to the tagged PDF file in HTML mode, if it should be compiled to HTML or EPUB.
+
+    Afterwards, the commands `compile-tex-to-html` and `compile-tex-to-epub` can derive HTML and EPUB from the PDF file
+    with the option `--from-existing-pdf`, without compiling it again.
+    """
+    if not _should_compile_tex_file_to_html_or_epub(input_path):
+        return None
+    returncode = _run_latexmk(input_path, html_mode=True)
+    if returncode is not None:
+        return returncode
+    return _get_html_mode_pdf_path(input_path)
+
+
+def _compile_tex_file_to_html(input_path: Path, output_directory: Path, from_existing_pdf: bool = False) -> Union[int, Optional[Path]]:
     if not _should_compile_tex_file_to_html(input_path):
         return
+    returncode = _prepare_html_mode_pdf(input_path, from_existing_pdf)
+    if returncode is not None:
+        return returncode
+    pdf_path = _get_html_mode_pdf_path(input_path)
     project_name = _get_project_name(input_path)
     output_path = output_directory / project_name / input_path.with_suffix('.html').name
-    _run_command('make4ht', '-s', '-c', f'{ISTQB_CFG}', '-e', f'{ISTQB_MK4}', '-d', f'{output_path.parent}', f'{input_path}', timeout=600)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory() as build_directory_name:
+        build_directory = Path(build_directory_name)
+        html_path = build_directory / input_path.with_suffix('.html').name
+        css_path = build_directory / 'latex.css'
+        returncode = _derive_html_from_pdf(pdf_path, html_path, css_path)
+        if returncode is not None:
+            return returncode
+        # A single self-contained HTML file with the stylesheets and the figures embedded.
+        returncode = _convert_derived_html(
+            input_path, html_path, output_path, '--to=html5', '--standalone', '--embed-resources',
+            f'--css={css_path}', f'--css={PANDOC_HTML_CSS}', f'--lua-filter={PANDOC_HTML_FILTER}',
+        )
+        if returncode is not None:
+            return returncode
     return output_path
 
 
-def _compile_tex_file_to_epub(input_path: Path, output_directory: Path) -> Optional[Path]:
+def _get_epub_metadata(input_path: Path, project_name: str, html: str) -> Dict[str, Any]:
+    """
+    Produce the metadata of an EPUB document that pandoc doesn't take from the HTML document it is derived from.
+
+    Pandoc takes the title and the language from the HTML document. The accessibility metadata follow EPUB
+    Accessibility 1.1, see <https://www.w3.org/TR/epub-a11y-11/#sec-discovery>.
+    """
+    metadata_yaml = _get_metadata_yaml(input_path, 'determine the creator of the EPUB document; will use "ISTQB®"') or {}
+    has_images = '<img ' in html
+    has_math = '<math' in html
+    features = ['structuralNavigation', 'tableOfContents', 'readingOrder', 'displayTransformability']
+    summary = [
+        'This publication was derived from a tagged PDF document.',
+        'It can be navigated by its headings and its table of contents, and its text can be resized and restyled.',
+    ]
+    if has_images:
+        features.append('alternativeText')
+        summary.append('Figures have alternative texts.')
+    if has_math:
+        features.append('MathML')
+        summary.append('Formulas are in MathML.')
+    return {
+        'identifier': f'urn:istqb:{project_name}',
+        'creator': str(metadata_yaml.get('organization', 'ISTQB®')),
+        'accessModes': ['textual', 'visual'] if has_images else ['textual'],
+        'accessModeSufficient': ['textual'],
+        'accessibilityFeatures': features,
+        'accessibilityHazards': ['none'],
+        'accessibilitySummary': ' '.join(summary),
+    }
+
+
+def _compile_tex_file_to_epub(input_path: Path, output_directory: Path, from_existing_pdf: bool = False) -> Union[int, Optional[Path]]:
     if not _should_compile_tex_file_to_epub(input_path):
         return
-
-    output_directory = output_directory.resolve()
-    build_directory = output_directory / 'build' / input_path.stem
-
-    def prune_output_directory(parent_directory: str, filenames: List[str]) -> List[str]:
-        parent_directory = Path(parent_directory).resolve()
-        if parent_directory == output_directory.parent:
-            return [output_directory.name]
-        return []
-
-    shutil.copytree(input_path.parent, build_directory, ignore=prune_output_directory)
-
-    with _change_directory(build_directory):
-        _run_command(
-            'tex4ebook', '-s', '-c', f'{ISTQB_CFG}', '-e', f'{ISTQB_MK4}', '-d', f'{output_directory}', input_path.name,
-            timeout=600,
-        )
-
-    shutil.rmtree(build_directory)
-
+    returncode = _prepare_html_mode_pdf(input_path, from_existing_pdf)
+    if returncode is not None:
+        return returncode
     project_name = _get_project_name(input_path)
+    pdf_path = _get_html_mode_pdf_path(input_path)
     output_path = output_directory / f'{project_name}.epub'
-    (output_directory / input_path.with_suffix('.epub').name).rename(output_path)
+    with TemporaryDirectory() as build_directory_name:
+        build_directory = Path(build_directory_name)
+        html_path = build_directory / input_path.with_suffix('.html').name
+        css_path = build_directory / 'latex.css'
+        returncode = _derive_html_from_pdf(pdf_path, html_path, css_path)
+        if returncode is not None:
+            return returncode
+        metadata_path = build_directory / 'metadata.yml'
+        with metadata_path.open('wt') as f:
+            metadata = _get_epub_metadata(input_path, project_name, html_path.read_text())
+            yaml.safe_dump(metadata, f, allow_unicode=True)
+        cover_path = build_directory / 'cover.png'
+        _run_command('pdftocairo', '-png', '-singlefile', '-f', '1', '-l', '1', '-scale-to', '1600', f'{pdf_path}',
+                     f'{cover_path.with_suffix("")}')
+        returncode = _convert_derived_html(
+            input_path, html_path, output_path, '--to=epub3', '--split-level=1', '--toc-depth=3', '--epub-title-page=false',
+            f'--epub-cover-image={cover_path}', f'--css={css_path}', f'--metadata-file={metadata_path}',
+        )
+        if returncode is not None:
+            return returncode
     return output_path
 
 
@@ -1563,11 +1833,30 @@ def _should_compile_tex_file(input_path: Path) -> bool:
     return bool(referenced_paths & changed_paths)
 
 
+def _ignore_when_copying_root_directory(directory: str, filenames: List[str]) -> List[str]:
+    # The PHP packages of PDFToolkit are only used from `ROOT_DIRECTORY`, see `PDFTOOLKIT_DRIVER`.
+    if Path(directory).resolve() == PDFTOOLKIT_DIRECTORY.resolve():
+        return [filename for filename in filenames if filename == 'vendor']
+    return []
+
+
+def _update_font_database() -> None:
+    """
+    Generate or update the font names database of LuaLaTeX before documents are compiled in parallel.
+
+    Otherwise, if the database is missing, e.g. in a fresh CI job, each LuaLaTeX process would generate it at the same
+    time, which takes minutes.
+    """
+    _run_command('luaotfload-tool', '--update', timeout=600)
+
+
 def _compile_tex_files(
     compile_fn: 'CompilationFunction',
     *args,
     input_paths: Optional[Iterable[Path]] = None,
     full_compile: bool = False,
+    uses_latex: bool = True,
+    should_compile: Optional[Callable[[Path], bool]] = None,
     **kwargs,
 ) -> None:
     if input_paths is None:
@@ -1583,6 +1872,17 @@ def _compile_tex_files(
     else:
         input_paths = list(input_paths)
 
+    # Skip the files that should not be compiled before preparing the compilation, which takes a while, e.g. to update
+    # the font database and to convert EPS and XLSX files, and which is unnecessary if no files remain.
+    if should_compile is not None:
+        enabled_input_paths = []
+        for input_path in input_paths:
+            if should_compile(input_path):
+                enabled_input_paths.append(input_path)
+            else:
+                LOGGER.info('Skipped the compilation of file "%s" because it has been disabled', input_path)
+        input_paths = enabled_input_paths
+
     if not input_paths:
         return
 
@@ -1593,14 +1893,18 @@ def _compile_tex_files(
                 shutil.rmtree(ROOT_COPY_DIRECTORY)
             except FileNotFoundError:
                 pass
-            shutil.copytree(ROOT_DIRECTORY, ROOT_COPY_DIRECTORY)
+            shutil.copytree(ROOT_DIRECTORY, ROOT_COPY_DIRECTORY, ignore=_ignore_when_copying_root_directory)
 
             _validate_files(file_types=['all'], silent=True)
             if compile_fn in (_compile_tex_file_to_docx, _compile_tex_file_to_md):
                 _convert_yaml_questions_to_md(force_overwrite=True)
+            elif uses_latex:
+                _update_font_database()
             _fixup_line_endings()
-            _convert_eps_files_to_pdf()
-            _convert_xlsx_files_to_pdf()
+            # The PDF files converted from EPS and XLSX files are only inputs of LaTeX.
+            if uses_latex:
+                _convert_eps_files_to_pdf()
+                _convert_xlsx_files_to_pdf()
 
             compile_parameters = zip(repeat(compile_fn), input_paths, repeat(args), repeat(kwargs))
             some_files_failed = False
@@ -1628,14 +1932,37 @@ def _compile_tex_files_to_pdf(previous_continuous: bool, input_paths: Optional[I
     _compile_tex_files(_compile_tex_file_to_pdf, previous_continuous, input_paths=input_paths, full_compile=full_compile)
 
 
-def _compile_tex_files_to_html(output_directory: Path, input_paths: Optional[Iterable[Path]], full_compile: bool) -> None:
-    output_directory.mkdir(parents=True, exist_ok=True)
-    _compile_tex_files(_compile_tex_file_to_html, output_directory, input_paths=input_paths, full_compile=full_compile)
+def _compile_tex_files_to_html_pdf(input_paths: Optional[Iterable[Path]], full_compile: bool) -> None:
+    _compile_tex_files(
+        _compile_tex_file_to_html_pdf, input_paths=input_paths, full_compile=full_compile,
+        should_compile=_should_compile_tex_file_to_html_or_epub,
+    )
 
 
-def _compile_tex_files_to_epub(output_directory: Path, input_paths: Optional[Iterable[Path]], full_compile: bool) -> None:
+def _compile_tex_files_to_html(
+    output_directory: Path,
+    input_paths: Optional[Iterable[Path]],
+    full_compile: bool,
+    from_existing_pdf: bool = False,
+) -> None:
     output_directory.mkdir(parents=True, exist_ok=True)
-    _compile_tex_files(_compile_tex_file_to_epub, output_directory, input_paths=input_paths, full_compile=full_compile)
+    _compile_tex_files(
+        _compile_tex_file_to_html, output_directory, from_existing_pdf, input_paths=input_paths, full_compile=full_compile,
+        uses_latex=not from_existing_pdf, should_compile=_should_compile_tex_file_to_html,
+    )
+
+
+def _compile_tex_files_to_epub(
+    output_directory: Path,
+    input_paths: Optional[Iterable[Path]],
+    full_compile: bool,
+    from_existing_pdf: bool = False,
+) -> None:
+    output_directory.mkdir(parents=True, exist_ok=True)
+    _compile_tex_files(
+        _compile_tex_file_to_epub, output_directory, from_existing_pdf, input_paths=input_paths, full_compile=full_compile,
+        uses_latex=not from_existing_pdf, should_compile=_should_compile_tex_file_to_epub,
+    )
 
 
 def _compile_tex_files_to_docx(output_directory: Path, input_paths: Optional[Iterable[Path]], full_compile: bool) -> None:
@@ -1689,14 +2016,19 @@ def compile_tex_files_to_pdf(args: Namespace) -> None:
     _compile_tex_files_to_pdf(args.previous_continuous, input_paths, args.full_compile)
 
 
+def compile_tex_files_to_html_pdf(args: Namespace) -> None:
+    input_paths = sorted(map(Path, args.filenames)) if args.filenames else None
+    _compile_tex_files_to_html_pdf(input_paths, args.full_compile)
+
+
 def compile_tex_files_to_html(args: Namespace) -> None:
     input_paths = sorted(map(Path, args.filenames)) if args.filenames else None
-    _compile_tex_files_to_html(Path(args.outputdir), input_paths, args.full_compile)
+    _compile_tex_files_to_html(Path(args.outputdir), input_paths, args.full_compile, args.from_existing_pdf)
 
 
 def compile_tex_files_to_epub(args: Namespace) -> None:
     input_paths = sorted(map(Path, args.filenames)) if args.filenames else None
-    _compile_tex_files_to_epub(Path(args.outputdir), input_paths, args.full_compile)
+    _compile_tex_files_to_epub(Path(args.outputdir), input_paths, args.full_compile, args.from_existing_pdf)
 
 
 def compile_tex_files_to_docx(args: Namespace) -> None:
@@ -1713,7 +2045,7 @@ def main():
     parser = ArgumentParser(
         prog='template.py',
         description='Process ISTQB documents written with the LaTeX+Markdown template',
-        epilog='This program requires that Git, LibreOffice, Pandoc, TeX Live and Tidy HTML5 are installed.',
+        epilog='This program requires that Git, LibreOffice, Pandoc, PHP, Poppler, and TeX Live are installed.',
     )
     subparsers = parser.add_subparsers()
 
@@ -1785,6 +2117,18 @@ def main():
     parser_compile_tex_to_pdf.add_argument('filenames', nargs='*')
     parser_compile_tex_to_pdf.set_defaults(func=compile_tex_files_to_pdf)
 
+    parser_compile_tex_to_html_pdf = subparsers.add_parser(
+        'compile-tex-to-html-pdf',
+        help='Compile all TeX files in this repository that should be compiled to HTML or EPUB to PDF in HTML mode',
+    )
+    parser_compile_tex_to_html_pdf.add_argument(
+        '--full-compile',
+        action='store_true',
+        help='Compile all TeX files, including files that have not changed in this branch',
+    )
+    parser_compile_tex_to_html_pdf.add_argument('filenames', nargs='*')
+    parser_compile_tex_to_html_pdf.set_defaults(func=compile_tex_files_to_html_pdf)
+
     parser_compile_tex_to_html = subparsers.add_parser(
         'compile-tex-to-html',
         help='Compile all TeX files in this repository to HTML',
@@ -1793,6 +2137,11 @@ def main():
         '--full-compile',
         action='store_true',
         help='Compile all TeX files, including files that have not changed in this branch',
+    )
+    parser_compile_tex_to_html.add_argument(
+        '--from-existing-pdf',
+        action='store_true',
+        help='Derive HTML from the PDF files that the command compile-tex-to-html-pdf produced rather than compile them',
     )
     parser_compile_tex_to_html.add_argument('outputdir')
     parser_compile_tex_to_html.add_argument('filenames', nargs='*')
@@ -1806,6 +2155,11 @@ def main():
         '--full-compile',
         action='store_true',
         help='Compile all TeX files, including files that have not changed in this branch',
+    )
+    parser_compile_tex_to_epub.add_argument(
+        '--from-existing-pdf',
+        action='store_true',
+        help='Derive EPUB from the PDF files that the command compile-tex-to-html-pdf produced rather than compile them',
     )
     parser_compile_tex_to_epub.add_argument('outputdir')
     parser_compile_tex_to_epub.add_argument('filenames', nargs='*')

@@ -1,0 +1,294 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "de2db2b78f38d24b1e361fe73cbb2a8f",
+    "packages": [
+        {
+            "name": "pdftoolkit/pdf",
+            "version": "v0.12.4",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/PDFToolkit/pdf.git",
+                "reference": "e98bc2368701569c21c0eb665fae2a4d62655620"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/PDFToolkit/pdf/zipball/e98bc2368701569c21c0eb665fae2a4d62655620",
+                "reference": "e98bc2368701569c21c0eb665fae2a4d62655620",
+                "shasum": ""
+            },
+            "require": {
+                "ext-ctype": "*",
+                "ext-iconv": "*",
+                "ext-zlib": "*",
+                "php": "^8.3",
+                "php-64bit": "*"
+            },
+            "replace": {
+                "roukmoute/pdf": "self.version"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.0",
+                "pdftoolkit/pdf-codecs": "^0.1",
+                "pdftoolkit/pdf-fonts": "^0.2.1",
+                "pdftoolkit/pdf-images": "^0.2.2",
+                "pdftoolkit/pdf-reader": "^0.8.1",
+                "phpstan/phpstan": "^2.1",
+                "phpunit/phpunit": "^12.0"
+            },
+            "suggest": {
+                "ext-dom": "Required only for the explicitly selected WtPdfXmlRichTextParser backend.",
+                "ext-openssl": "Required only for explicitly selected AES and CMS encryption or signature backends."
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-master": "0.12.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "PDF\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Mathias STRASSER",
+                    "email": "contact@roukmoute.fr"
+                }
+            ],
+            "description": "Explicit PDF 1.7/2.0 objects and writing with executable specification rules, conservative redaction, signatures, encryption and tagged-structure validation",
+            "homepage": "https://pdftoolkit.github.io/modules/core/",
+            "keywords": [
+                "AES-GCM",
+                "iso-32000-1",
+                "iso-32000-2",
+                "object-model",
+                "pdf",
+                "pdf-1.7",
+                "pdf-2.0",
+                "pdf-mac",
+                "php",
+                "tagged-pdf",
+                "xmp"
+            ],
+            "support": {
+                "docs": "https://pdftoolkit.github.io/modules/core/",
+                "issues": "https://github.com/PDFToolkit/pdf/issues",
+                "source": "https://github.com/PDFToolkit/pdf"
+            },
+            "time": "2026-11-09T06:59:37+00:00"
+        },
+        {
+            "name": "pdftoolkit/pdf-codecs",
+            "version": "v0.1.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/PDFToolkit/pdf-codecs.git",
+                "reference": "cec87784274c69031edf52d535f08656bcc40ce9"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/PDFToolkit/pdf-codecs/zipball/cec87784274c69031edf52d535f08656bcc40ce9",
+                "reference": "cec87784274c69031edf52d535f08656bcc40ce9",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.3",
+                "php-64bit": "*"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.0",
+                "phpstan/phpstan": "^2.1",
+                "phpunit/phpunit": "^12.0"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.1.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "PDFToolkit\\Codecs\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "Apache-2.0"
+            ],
+            "authors": [
+                {
+                    "name": "Mathias STRASSER",
+                    "email": "contact@roukmoute.fr"
+                }
+            ],
+            "description": "Explicit bounded JPEG, JPEG 2000 and JBIG2 image decoding in PHP",
+            "homepage": "https://pdftoolkit.github.io/modules/codecs/",
+            "support": {
+                "docs": "https://pdftoolkit.github.io/modules/codecs/",
+                "issues": "https://github.com/PDFToolkit/pdf-codecs/issues",
+                "source": "https://github.com/PDFToolkit/pdf-codecs"
+            },
+            "time": "2026-11-09T06:59:37+00:00"
+        },
+        {
+            "name": "pdftoolkit/pdf-reader",
+            "version": "v0.8.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/PDFToolkit/pdf-reader.git",
+                "reference": "41bfcae6bc4bea76fe6a94486a0bb59c82d61e79"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/PDFToolkit/pdf-reader/zipball/41bfcae6bc4bea76fe6a94486a0bb59c82d61e79",
+                "reference": "41bfcae6bc4bea76fe6a94486a0bb59c82d61e79",
+                "shasum": ""
+            },
+            "require": {
+                "ext-ctype": "*",
+                "ext-zlib": "*",
+                "pdftoolkit/pdf": "^0.12.2",
+                "php": "^8.3"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.0",
+                "pdftoolkit/pdf-codecs": "^0.1",
+                "phpstan/phpstan": "^2.1",
+                "phpunit/phpunit": "^12.0"
+            },
+            "suggest": {
+                "ext-openssl": "Required when explicitly selecting native AES or OpenSSL certificate authentication.",
+                "pdftoolkit/pdf-codecs": "Optional pure PHP image decoder when no compatible native engine is available: composer require pdftoolkit/pdf-codecs:^0.1"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-master": "0.8.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "PDF\\Reading\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Mathias STRASSER",
+                    "email": "contact@roukmoute.fr"
+                }
+            ],
+            "description": "A bounded PDF object reader with password, certificate and source PDF MAC authentication for PHP 8.3+",
+            "homepage": "https://pdftoolkit.github.io/modules/reader/",
+            "keywords": [
+                "iso-32000-1",
+                "object-model",
+                "pdf",
+                "pdf-1.7",
+                "pdf-2.0",
+                "php",
+                "reader"
+            ],
+            "support": {
+                "docs": "https://pdftoolkit.github.io/modules/reader/",
+                "issues": "https://github.com/PDFToolkit/pdf-reader/issues",
+                "source": "https://github.com/PDFToolkit/pdf-reader"
+            },
+            "time": "2026-11-02T20:16:22+00:00"
+        },
+        {
+            "name": "pdftoolkit/pdf-to-html",
+            "version": "v0.8.4",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/PDFToolkit/pdf-to-html.git",
+                "reference": "f6c662140b0ff2abd98fe048d832cbc10fcd2c1b"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/PDFToolkit/pdf-to-html/zipball/f6c662140b0ff2abd98fe048d832cbc10fcd2c1b",
+                "reference": "f6c662140b0ff2abd98fe048d832cbc10fcd2c1b",
+                "shasum": ""
+            },
+            "require": {
+                "ext-dom": "*",
+                "ext-mbstring": "*",
+                "pdftoolkit/pdf": "^0.12.2",
+                "pdftoolkit/pdf-reader": "^0.8.1",
+                "php": "^8.3",
+                "php-64bit": "*"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.0",
+                "pdftoolkit/pdf-codecs": "^0.1",
+                "phpstan/phpstan": "^2.1",
+                "phpunit/phpunit": "^12.0"
+            },
+            "suggest": {
+                "pdftoolkit/pdf-codecs": "Optional pure PHP decoding for JPEG, JPEG 2000 and JBIG2 images when no compatible native Reader engine is available."
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.8.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "PDF\\Html\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Mathias STRASSER",
+                    "email": "contact@roukmoute.fr"
+                }
+            ],
+            "description": "Semantic HTML from tagged PDF with explicit objects, source PDF MAC policy and authenticated permissions for PHP 8.3+",
+            "homepage": "https://pdftoolkit.github.io/modules/to-html/",
+            "keywords": [
+                "accessibility",
+                "derivation",
+                "html",
+                "pdf",
+                "pdf-2.0",
+                "tagged-pdf"
+            ],
+            "support": {
+                "docs": "https://pdftoolkit.github.io/modules/to-html/",
+                "issues": "https://github.com/PDFToolkit/pdf-to-html/issues",
+                "source": "https://github.com/PDFToolkit/pdf-to-html"
+            },
+            "time": "2026-11-09T06:59:38+00:00"
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {},
+    "prefer-stable": false,
+    "prefer-lowest": false,
+    "platform": {
+        "php": ">=8.4",
+        "ext-dom": "*",
+        "ext-mbstring": "*"
+    },
+    "platform-dev": {},
+    "plugin-api-version": "2.9.0"
+}
