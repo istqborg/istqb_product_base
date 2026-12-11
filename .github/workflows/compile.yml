@@ -37,11 +37,15 @@ jobs:
         run: |
           git config --global --add safe.directory ${GITHUB_WORKSPACE}
       - name: Clone repository istqb_product_base
-        # Only update the Docker image a) in PRs from the istqborg/istqb_product_base repo and b) in other repos that use
-        # a specific branch/ref from the istqborg/istqb_product_base repo. In all other scenarios, just use the Docker image
+        # Only update the Docker image a) in the istqborg/istqb_product_base repo and b) in other repos that use a specific
+        # branch/ref from the istqborg/istqb_product_base repo. In all other scenarios, just use the Docker image
         # ghcr.io/istqborg/istqb_product_base:latest directly and do not waste time trying to update it, since this is
         # quicker and more robust, see also the discussion in <https://github.com/istqborg/istqb_product_base/issues/178>.
-        if: (github.repository == 'istqborg/istqb_product_base' && github.ref != 'refs/heads/main') || (inputs.base-version && inputs.base-version != 'main')
+        # Unlike the other jobs, this job also updates the Docker image on the branch main of the istqborg/istqb_product_base
+        # repo, since the image is only rebuilt after each push to main: otherwise, the documents of a commit that changes
+        # the schemas would be validated with the schemas of the previous commit. Updating takes little time here, since
+        # validating the documents doesn't need the packages of TeX Live to be updated.
+        if: github.repository == 'istqborg/istqb_product_base' || (inputs.base-version && inputs.base-version != 'main')
         run: |
           set -ex
           rm -rf /opt/istqb_product_base
