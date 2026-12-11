@@ -1285,6 +1285,130 @@
 \cs_new_protected:Nn
   \istqb_table_clear_tagging_cell_data:
   { \UseTaggingSocket { tbl/init/celldata } }
+%%% In tagged PDF, LaTeX gives table cells their attributes, such as the scope of header cells and the number of rows
+%%% and columns that cells span, through attribute classes (`/C`). That is valid, but the PDF Accessibility Checker
+%%% (PAC) and Adobe Acrobat ignore attribute classes, so PAC reports each header cell as "Table header cell has no
+%%% associated subcells", see <https://github.com/latex3/tagging-project/issues/1734>. Therefore, we also write the
+%%% attributes of table cells directly on the structure elements (`/A`). We keep the attribute classes, so that tools
+%%% that use them, such as PDFToolkit, aren't affected. If the internals of the package tagpdf change, we do nothing.
+\tl_new:N \l__istqb_tag_attribute_classes_tl
+\tl_new:N \l__istqb_tag_attribute_class_tl
+\tl_new:N \l__istqb_tag_attribute_entry_tl
+\tl_new:N \l__istqb_tag_attributes_tl
+\tl_new:N \l__istqb_tag_existing_attributes_tl
+\str_new:N \l__istqb_tag_attribute_entry_str
+\seq_new:N \l__istqb_tag_attribute_classes_seq
+\int_new:N \l__istqb_tag_attributes_int
+\cs_new_protected:Nn
+  \__istqb_tag_add_table_attributes:n  % #1: the number of a structure element
+  {
+    \prop_get:cnNT
+      { g__tag_struct_ #1 _prop }
+      { C }
+      \l__istqb_tag_attribute_classes_tl
+      {
+        % Collect the attributes of the attribute classes of the structure element that belong to tables.
+        \tl_clear:N
+          \l__istqb_tag_attributes_tl
+        \int_zero:N
+          \l__istqb_tag_attributes_int
+        \tl_remove_all:Nn
+          \l__istqb_tag_attribute_classes_tl
+          { [ }
+        \tl_remove_all:Nn
+          \l__istqb_tag_attribute_classes_tl
+          { ] }
+        \seq_set_split:NnV
+          \l__istqb_tag_attribute_classes_seq
+          { / }
+          \l__istqb_tag_attribute_classes_tl
+        \seq_map_inline:Nn
+          \l__istqb_tag_attribute_classes_seq
+          {
+            \tl_set:Ne
+              \l__istqb_tag_attribute_class_tl
+              { / \tl_trim_spaces:n { ##1 } }
+            \prop_get:NVNT
+              \g__tag_attr_entries_prop
+              \l__istqb_tag_attribute_class_tl
+              \l__istqb_tag_attribute_entry_tl
+              {
+                \str_set:NV
+                  \l__istqb_tag_attribute_entry_str
+                  \l__istqb_tag_attribute_entry_tl
+                \str_remove_all:Nn
+                  \l__istqb_tag_attribute_entry_str
+                  { ~ }
+                \str_if_in:NnT
+                  \l__istqb_tag_attribute_entry_str
+                  { /O/Table }
+                  {
+                    \tl_put_right:Ne
+                      \l__istqb_tag_attributes_tl
+                      { \c_space_tl << \exp_not:V \l__istqb_tag_attribute_entry_tl >> }
+                    \int_incr:N
+                      \l__istqb_tag_attributes_int
+                  }
+              }
+          }
+        % Add the attributes to the existing attributes of the structure element, if any.
+        \int_compare:nNnT
+          { \l__istqb_tag_attributes_int } > { 0 }
+          {
+            \prop_get:cnNTF
+              { g__tag_struct_ #1 _prop }
+              { A }
+              \l__istqb_tag_existing_attributes_tl
+              {
+                \tl_remove_once:Nn
+                  \l__istqb_tag_existing_attributes_tl
+                  { [ }
+                \tl_remove_once:Nn
+                  \l__istqb_tag_existing_attributes_tl
+                  { ] }
+                \prop_gput:cne
+                  { g__tag_struct_ #1 _prop }
+                  { A }
+                  {
+                    [
+                      \exp_not:V \l__istqb_tag_existing_attributes_tl
+                      \exp_not:V \l__istqb_tag_attributes_tl
+                    ]
+                  }
+              }
+              {
+                \prop_gput:cne
+                  { g__tag_struct_ #1 _prop }
+                  { A }
+                  {
+                    \int_compare:nNnT { \l__istqb_tag_attributes_int } > { 1 } { [ }
+                    \exp_not:V \l__istqb_tag_attributes_tl
+                    \int_compare:nNnT { \l__istqb_tag_attributes_int } > { 1 } { ] }
+                  }
+              }
+          }
+      }
+  }
+\hook_gput_code:nnn
+  { begindocument }
+  { istqb }
+  {
+    \bool_lazy_and:nnT
+      { \cs_if_exist_p:N \__tag_struct_write_obj:n }
+      { \prop_if_exist_p:N \g__tag_attr_entries_prop }
+      {
+        \cs_gset_eq:NN
+          \__istqb_tag_original_struct_write_obj:n
+          \__tag_struct_write_obj:n
+        \cs_gset_protected:Npn
+          \__tag_struct_write_obj:n
+          #1
+          {
+            \__istqb_tag_add_table_attributes:n { #1 }
+            \__istqb_tag_original_struct_write_obj:n { #1 }
+          }
+      }
+  }
 %%% Whether tables are typeset in a box, such as in a question of a sample exam or in a cell of another table, where
 %%% they can't break across pages anyway. The packages longtable and xltabular don't work there: in a box that is later
 %%% unpacked, the penalties of a longtable confuse the output routine, which loses the following text, and a longtable
