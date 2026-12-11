@@ -18,7 +18,7 @@ from pathlib import Path
 import subprocess
 from subprocess import CalledProcessError
 from tempfile import NamedTemporaryFile, TemporaryDirectory
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union, TYPE_CHECKING
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union, TYPE_CHECKING
 import os
 import re
 import shutil
@@ -1505,6 +1505,10 @@ def _prepare_html_mode_pdf(input_path: Path, from_existing_pdf: bool) -> Optiona
     return None
 
 
+def _should_compile_tex_file_to_html_or_epub(input_path: Path) -> bool:
+    return _should_compile_tex_file_to_html(input_path) or bool(_should_compile_tex_file_to_epub(input_path))
+
+
 def _compile_tex_file_to_html_pdf(input_path: Path) -> Union[int, Optional[Path]]:
     """
     Compile a TeX file to the tagged PDF file in HTML mode, if it should be compiled to HTML or EPUB.
@@ -1512,7 +1516,7 @@ def _compile_tex_file_to_html_pdf(input_path: Path) -> Union[int, Optional[Path]
     Afterwards, the commands `compile-tex-to-html` and `compile-tex-to-epub` can derive HTML and EPUB from the PDF file
     with the option `--from-existing-pdf`, without compiling it again.
     """
-    if not (_should_compile_tex_file_to_html(input_path) or _should_compile_tex_file_to_epub(input_path)):
+    if not _should_compile_tex_file_to_html_or_epub(input_path):
         return None
     returncode = _run_latexmk(input_path, html_mode=True)
     if returncode is not None:
@@ -1852,6 +1856,7 @@ def _compile_tex_files(
     input_paths: Optional[Iterable[Path]] = None,
     full_compile: bool = False,
     uses_latex: bool = True,
+    should_compile: Optional[Callable[[Path], bool]] = None,
     **kwargs,
 ) -> None:
     if input_paths is None:
@@ -1866,6 +1871,17 @@ def _compile_tex_files(
                 del input_paths[removed_index]
     else:
         input_paths = list(input_paths)
+
+    # Skip the files that should not be compiled before preparing the compilation, which takes a while, e.g. to update
+    # the font database and to convert EPS and XLSX files, and which is unnecessary if no files remain.
+    if should_compile is not None:
+        enabled_input_paths = []
+        for input_path in input_paths:
+            if should_compile(input_path):
+                enabled_input_paths.append(input_path)
+            else:
+                LOGGER.info('Skipped the compilation of file "%s" because it has been disabled', input_path)
+        input_paths = enabled_input_paths
 
     if not input_paths:
         return
@@ -1917,7 +1933,10 @@ def _compile_tex_files_to_pdf(previous_continuous: bool, input_paths: Optional[I
 
 
 def _compile_tex_files_to_html_pdf(input_paths: Optional[Iterable[Path]], full_compile: bool) -> None:
-    _compile_tex_files(_compile_tex_file_to_html_pdf, input_paths=input_paths, full_compile=full_compile)
+    _compile_tex_files(
+        _compile_tex_file_to_html_pdf, input_paths=input_paths, full_compile=full_compile,
+        should_compile=_should_compile_tex_file_to_html_or_epub,
+    )
 
 
 def _compile_tex_files_to_html(
@@ -1929,7 +1948,7 @@ def _compile_tex_files_to_html(
     output_directory.mkdir(parents=True, exist_ok=True)
     _compile_tex_files(
         _compile_tex_file_to_html, output_directory, from_existing_pdf, input_paths=input_paths, full_compile=full_compile,
-        uses_latex=not from_existing_pdf,
+        uses_latex=not from_existing_pdf, should_compile=_should_compile_tex_file_to_html,
     )
 
 
@@ -1942,7 +1961,7 @@ def _compile_tex_files_to_epub(
     output_directory.mkdir(parents=True, exist_ok=True)
     _compile_tex_files(
         _compile_tex_file_to_epub, output_directory, from_existing_pdf, input_paths=input_paths, full_compile=full_compile,
-        uses_latex=not from_existing_pdf,
+        uses_latex=not from_existing_pdf, should_compile=_should_compile_tex_file_to_epub,
     )
 
 
